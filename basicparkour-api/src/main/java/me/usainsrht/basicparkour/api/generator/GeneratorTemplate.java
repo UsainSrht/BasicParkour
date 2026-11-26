@@ -100,11 +100,76 @@ public record GeneratorTemplate(
 
     // ── Protection overrides ──────────────────────────────────────────────
     @Nullable Boolean             preventDamage,
-    @Nullable Boolean             fallDamageFailsSession
+    @Nullable Boolean             fallDamageFailsSession,
+
+    // ── Optimal height (steers runs toward a target Y) ────────────────────
+    @Nullable Integer             optimalY,
+              double              optimalYPull
 ) {
+    /** Default chance (0..1) per platform of being steered toward the optimal Y while outside its range. */
+    public static final double DEFAULT_OPTIMAL_Y_PULL = 0.7;
+
     public GeneratorTemplate {
         platformShapes = List.copyOf(platformShapes);
         modifierOverrides = Map.copyOf(modifierOverrides);
+        optimalYPull = Math.max(0.0, Math.min(1.0, optimalYPull));
+    }
+
+    /** Constructor without optimal-Y steering (feature disabled). */
+    public GeneratorTemplate(
+        @NotNull  String             id,
+        @NotNull  String             displayName,
+        @NotNull  GeneratorDifficulty difficulty,
+        @NotNull  GeneratorTheme      theme,
+        @NotNull  LengthType          lengthType,
+                  int                 fixedLength,
+        @NotNull  BlockMode           blockMode,
+                  int                 slidingWindowAhead,
+                  int                 cleanupDelaySeconds,
+        @NotNull  EntryMode           entryMode,
+        @Nullable String              dedicatedWorldName,
+                  int                 dedicatedWorldRadius,
+                  boolean             shared,
+        @Nullable Long                seed,
+        @NotNull  String              leaderboardCourseId,
+        @Nullable Float               fixedYaw,
+        @NotNull  List<String>        platformShapes,
+                  int                 minGap,
+                  int                 maxGap,
+                  int                 minHeightDelta,
+                  int                 maxHeightDelta,
+                  int                 platformMinSize,
+                  int                 platformMaxSize,
+                  double              obstacleChance,
+                  double              modifierChance,
+        @NotNull  Map<Material, String> modifierOverrides,
+        @NotNull  DieMode             dieMode,
+        @NotNull  BlockAppearAnimation appearAnimation,
+        @NotNull  SlidingWindowMode   slidingWindowMode,
+                  double              slidingWindowTimeSeconds,
+        @Nullable Location            failLocation,
+        @Nullable Location            completeLocation,
+                  double              directionCone,
+        @Nullable Float               directionYaw,
+                  int                 corridorWidth,
+                  int                 maxHeightDeviation,
+        @Nullable Boolean             preventDamage,
+        @Nullable Boolean             fallDamageFailsSession
+    ) {
+        this(
+            id, displayName, difficulty, theme, lengthType, fixedLength,
+            blockMode, slidingWindowAhead, cleanupDelaySeconds,
+            entryMode, dedicatedWorldName, dedicatedWorldRadius, shared, seed,
+            leaderboardCourseId, fixedYaw, platformShapes,
+            minGap, maxGap, minHeightDelta, maxHeightDelta,
+            platformMinSize, platformMaxSize, obstacleChance, modifierChance,
+            modifierOverrides,
+            dieMode, appearAnimation, slidingWindowMode, slidingWindowTimeSeconds,
+            failLocation, completeLocation,
+            directionCone, directionYaw, corridorWidth, maxHeightDeviation,
+            preventDamage, fallDamageFailsSession,
+            null, DEFAULT_OPTIMAL_Y_PULL
+        );
     }
 
     public GeneratorTemplate(
@@ -434,6 +499,26 @@ public record GeneratorTemplate(
         return Math.max(0, maxHeightDeviation);
     }
 
+    /** Optimal Y the run is steered toward, or {@code null} when disabled. */
+    @Nullable
+    public Integer resolvedOptimalY() {
+        return optimalY;
+    }
+
+    /**
+     * Allowed vertical swing around the optimal Y: {@link #resolvedMaxHeightDeviation()}, or 15 when that is
+     * disabled (0) so the run can still count as "arrived".
+     */
+    public int resolvedOptimalYRange() {
+        int dev = resolvedMaxHeightDeviation();
+        return dev > 0 ? dev : 15;
+    }
+
+    /** Chance (0..1) per platform of being steered toward the optimal Y while outside its range. */
+    public double resolvedOptimalYPull() {
+        return optimalYPull;
+    }
+
     /** Resolved maximum turn angle spread in degrees. */
     public double resolvedMaxTurnAngle() {
         return difficulty.getDefaultMaxTurnAngle();
@@ -502,6 +587,8 @@ public record GeneratorTemplate(
         private int maxHeightDeviation = 15;
         private Boolean preventDamage = null;
         private Boolean fallDamageFailsSession = null;
+        private Integer optimalY = null;
+        private double optimalYPull = DEFAULT_OPTIMAL_Y_PULL;
 
         public Builder(@NotNull String id) {
             this.id = java.util.Objects.requireNonNull(id, "id cannot be null");
@@ -694,6 +781,16 @@ public record GeneratorTemplate(
             return this;
         }
 
+        public Builder optimalY(@Nullable Integer optimalY) {
+            this.optimalY = optimalY;
+            return this;
+        }
+
+        public Builder optimalYPull(double optimalYPull) {
+            this.optimalYPull = optimalYPull;
+            return this;
+        }
+
         @NotNull
         public GeneratorTemplate build() {
             return new GeneratorTemplate(
@@ -705,7 +802,8 @@ public record GeneratorTemplate(
                 modifierOverrides, dieMode, appearAnimation, slidingWindowMode,
                 slidingWindowTimeSeconds, failLocation, completeLocation,
                 directionCone, directionYaw, corridorWidth, maxHeightDeviation,
-                preventDamage, fallDamageFailsSession
+                preventDamage, fallDamageFailsSession,
+                optimalY, optimalYPull
             );
         }
     }

@@ -282,6 +282,9 @@ public final class GeneratorTemplateLoader {
         int corridorWidth = cfg.getInt("corridor-width", cfg.getInt("max-corridor-width", 0));
         int maxHeightDeviation = cfg.getInt("max-height-deviation", cfg.getInt("height-range", 15));
 
+        Integer optimalY = cfg.contains("optimal-y") ? cfg.getInt("optimal-y") : null;
+        double optimalYPull = cfg.getDouble("optimal-y-pull", GeneratorTemplate.DEFAULT_OPTIMAL_Y_PULL);
+
         // ── Protection overrides ──────────────────────────────────────────────
         Boolean preventDamage = getBooleanOrNull(cfg, "prevent-damage");
         Boolean fallDamageFails = getBooleanOrNull(cfg, "fall-damage-fails-session", "fall-damage-fails");
@@ -297,7 +300,8 @@ public final class GeneratorTemplateLoader {
             dieMode, appearAnimation, slidingMode, slidingWindowTime,
             failLocation, completeLocation,
             directionCone, directionYaw, corridorWidth, maxHeightDeviation,
-            preventDamage, fallDamageFails
+            preventDamage, fallDamageFails,
+            optimalY, optimalYPull
         );
     }
 

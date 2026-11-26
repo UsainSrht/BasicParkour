@@ -158,6 +158,16 @@ corridor-width: 0
 # Set to 0 to disable.
 max-height-deviation: 15
 
+# Optional optimal Y (absolute). When set, max-height-deviation is measured from this Y instead of the
+# start Y. A run outside optimal-y ± max-height-deviation (e.g. it started too low/high, or would hit
+# terrain) is gradually steered toward it, with some randomness; once inside it generates normally and
+# stays within the range. Leave commented out to disable.
+# optimal-y: 120
+
+# Chance (0.0 - 1.0) per platform of being steered toward optimal-y while outside its range.
+# Higher = faster, straighter approach; lower = slower, noisier. Default 0.7.
+# optimal-y-pull: 0.7
+
 # ── Difficulty overrides (optional) ──────────────────────────────────────────
 # Vanilla Minecraft physics note:
 # Maximum vanilla jump height without potion effects is 1.25 blocks (+1 block elevation).

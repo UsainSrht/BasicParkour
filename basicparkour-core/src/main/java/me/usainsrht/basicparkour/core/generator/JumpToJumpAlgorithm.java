@@ -310,19 +310,52 @@ public final class JumpToJumpAlgorithm {
         int maxDelta = Math.min(1, template.resolvedMaxHeightDelta());
         if (minDelta > maxDelta) minDelta = maxDelta;
 
-        int maxHeightDev = template.resolvedMaxHeightDeviation();
-        if (maxHeightDev > 0 && originCenter != null) {
-            int currentYOffset = lastCenter.getBlockY() - originCenter.getBlockY();
-            if (currentYOffset >= maxHeightDev) {
-                maxDelta = Math.min(maxDelta, 0);
-                minDelta = Math.min(minDelta, maxDelta);
-            } else if (currentYOffset <= -maxHeightDev) {
-                minDelta = Math.max(minDelta, 0);
-                maxDelta = Math.max(minDelta, maxDelta);
-            }
+        // Height tether. With an optimal Y configured, the allowed band is optimalY ± range and the run is
+        // steered into it; otherwise the band is the start Y ± max-height-deviation.
+        Integer optimalY = template.resolvedOptimalY();
+        int maxHeightDev;
+        Integer tetherBaseY = null;
+        if (optimalY != null) {
+            maxHeightDev = template.resolvedOptimalYRange();
+            tetherBaseY = optimalY;
+        } else {
+            maxHeightDev = template.resolvedMaxHeightDeviation();
+            if (originCenter != null) tetherBaseY = originCenter.getBlockY();
         }
 
-        int heightDelta = selectHeightDelta(minDelta, maxDelta, difficulty, rng);
+        int heightDelta;
+        int yError = optimalY != null ? optimalY - lastCenter.getBlockY() : 0;
+        boolean steering = optimalY != null && Math.abs(yError) > maxHeightDev;
+        if (steering && rng.nextDouble() < template.resolvedOptimalYPull()) {
+            // Outside the allowed band: noisy pull toward the optimal Y. A pulled platform climbs/descends
+            // roughly half the time and stays level otherwise; the unpulled rolls below stay unrestricted.
+            if (yError > 0) {
+                heightDelta = (maxDelta >= 1 && rng.nextBoolean()) ? 1 : Math.max(minDelta, Math.min(0, maxDelta));
+            } else {
+                boolean far = Math.abs(yError) > maxHeightDev + 6;
+                int drop = far ? -2 : -1;
+                heightDelta = rng.nextBoolean() ? Math.max(minDelta, drop) : Math.min(0, maxDelta);
+                heightDelta = Math.min(heightDelta, maxDelta);
+            }
+        } else {
+            if (!steering && optimalY != null) {
+                // Inside the band: keep the *next* Y inside it too (a multi-block drop must not overshoot the edge).
+                int offset = lastCenter.getBlockY() - optimalY;
+                maxDelta = Math.min(maxDelta, maxHeightDev - offset);
+                minDelta = Math.max(minDelta, -maxHeightDev - offset);
+                if (minDelta > maxDelta) minDelta = maxDelta;
+            } else if (!steering && maxHeightDev > 0 && tetherBaseY != null) {
+                int currentYOffset = lastCenter.getBlockY() - tetherBaseY;
+                if (currentYOffset >= maxHeightDev) {
+                    maxDelta = Math.min(maxDelta, 0);
+                    minDelta = Math.min(minDelta, maxDelta);
+                } else if (currentYOffset <= -maxHeightDev) {
+                    minDelta = Math.max(minDelta, 0);
+                    maxDelta = Math.max(minDelta, maxDelta);
+                }
+            }
+            heightDelta = selectHeightDelta(minDelta, maxDelta, difficulty, rng);
+        }
 
         // ── 3. Gap boundaries based on height delta & difficulty ─────────────
         int minGap = Math.max(2, template.resolvedMinGap());
