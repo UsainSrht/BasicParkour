@@ -89,6 +89,41 @@ public interface ParkourRepository {
     CompletableFuture<Void> deleteRecords(@NotNull UUID playerUuid);
 
     /**
+     * Deletes one player's record (and ghost, if any) on a single course (admin leaderboard management).
+     *
+     * @param playerUuid the player's UUID
+     * @param courseId   the course / leaderboard ID
+     * @return a future containing {@code true} if a record existed and was removed
+     */
+    @NotNull
+    default CompletableFuture<Boolean> deleteRecord(@NotNull UUID playerUuid, @NotNull String courseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("deleteRecord not supported"));
+    }
+
+    /**
+     * Deletes every record (and ghost) on a course (admin leaderboard management).
+     *
+     * @param courseId the course / leaderboard ID
+     * @return a future containing the number of removed records
+     */
+    @NotNull
+    default CompletableFuture<Integer> clearCourse(@NotNull String courseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("clearCourse not supported"));
+    }
+
+    /**
+     * Unconditionally writes a record, replacing any existing one for the same player and course,
+     * even if it is worse than the existing record (admin leaderboard management).
+     *
+     * @param record the record to write
+     * @return a future that completes when written
+     */
+    @NotNull
+    default CompletableFuture<Void> setRecord(@NotNull PlayerRecord record) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("setRecord not supported"));
+    }
+
+    /**
      * Saves or updates a serialized ghost run for a player on a course.
      *
      * @param playerUuid the player UUID

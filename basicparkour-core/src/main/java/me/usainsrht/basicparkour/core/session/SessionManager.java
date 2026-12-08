@@ -500,6 +500,8 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
         }
         final String targetCourseId = recordCourseId;
         final int finalRecordBlocks = recordBlocks;
+        final int completedBlocks = recordBlocks > 0 ? recordBlocks
+            : Math.max(0, session.getCurrentCheckpointIndex() + 1);
 
         PlayerRecord newRecord = PlayerRecord.of(
             player.getUniqueId(), player.getName(),
@@ -536,11 +538,15 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
                         // Display completion message via YamlMessage
                         messages.send(messages.getCourseComplete(), player,
                             Placeholder.parsed("time", TimerFormatter.format(elapsed)),
+                            Placeholder.parsed("blocks", String.valueOf(completedBlocks)),
+                            Placeholder.parsed("score", String.valueOf(completedBlocks)),
                             Placeholder.component("course", session.getCourse().getDisplayName()));
 
                         if (isNewBest) {
                             messages.send(messages.getPersonalBest(), player,
                                 Placeholder.parsed("time", TimerFormatter.format(elapsed)),
+                                Placeholder.parsed("blocks", String.valueOf(completedBlocks)),
+                                Placeholder.parsed("score", String.valueOf(completedBlocks)),
                                 Placeholder.component("course", session.getCourse().getDisplayName()));
                         }
 
@@ -548,7 +554,7 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
 
                         // Run reward commands
                         for (String cmd : rewardsToRun) {
-                            String resolved = cmd.replace("{player}", player.getName());
+                            String resolved = resolveRewardPlaceholders(cmd, player.getName(), elapsed, completedBlocks);
                             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolved);
                         }
                     });
@@ -566,14 +572,53 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
 
                 messages.send(messages.getCourseComplete(), player,
                     Placeholder.parsed("time", TimerFormatter.format(elapsed)),
+                    Placeholder.parsed("blocks", String.valueOf(completedBlocks)),
+                    Placeholder.parsed("score", String.valueOf(completedBlocks)),
                     Placeholder.component("course", session.getCourse().getDisplayName()));
 
                 for (String cmd : rewardsToRun) {
-                    String resolved = cmd.replace("{player}", player.getName());
+                    String resolved = resolveRewardPlaceholders(cmd, player.getName(), elapsed, completedBlocks);
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolved);
                 }
             });
         }
+    }
+
+    private static final java.util.regex.Pattern REWARD_MATH = java.util.regex.Pattern.compile(
+        "\\{(blocks|score|time_ms|time_seconds)\\s*([*/+\\-])\\s*(\\d+(?:\\.\\d+)?)}");
+
+    /**
+     * Resolves reward command placeholders: {player}, {time}, {time_ms}, {time_seconds},
+     * {blocks}, {score}, and simple math such as {blocks*10}, {blocks+5}, {time_seconds/2}.
+     * Math results are rounded down to a whole number.
+     */
+    static String resolveRewardPlaceholders(String cmd, String playerName, long elapsedMs, int blocks) {
+        long seconds = elapsedMs / 1000L;
+        java.util.regex.Matcher m = REWARD_MATH.matcher(cmd);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            double base = switch (m.group(1)) {
+                case "time_ms" -> elapsedMs;
+                case "time_seconds" -> seconds;
+                default -> blocks;
+            };
+            double operand = Double.parseDouble(m.group(3));
+            double result = switch (m.group(2)) {
+                case "*" -> base * operand;
+                case "/" -> operand == 0 ? 0 : base / operand;
+                case "+" -> base + operand;
+                default -> base - operand;
+            };
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(String.valueOf((long) Math.floor(result))));
+        }
+        m.appendTail(sb);
+        return sb.toString()
+            .replace("{player}", playerName)
+            .replace("{time_ms}", String.valueOf(elapsedMs))
+            .replace("{time_seconds}", String.valueOf(seconds))
+            .replace("{time}", TimerFormatter.format(elapsedMs))
+            .replace("{blocks}", String.valueOf(blocks))
+            .replace("{score}", String.valueOf(blocks));
     }
 
     // -----------------------------------------------------------------------
@@ -700,6 +745,13 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
                         Placeholder.parsed("blocks", String.valueOf(endlessBlocks)),
                         Placeholder.parsed("score", String.valueOf(endlessBlocks)),
                         Placeholder.parsed("time", TimerFormatter.format(endlessElapsed)));
+                    // Endless runs have no end region: rewards are granted when the run ends
+                    if (finalDieMode == me.usainsrht.basicparkour.api.course.DieMode.FAIL_DIE && endlessBlocks > 0) {
+                        for (String cmd : session.getCourse().getRewardCommands()) {
+                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+                                resolveRewardPlaceholders(cmd, player.getName(), endlessElapsed, endlessBlocks));
+                        }
+                    }
                 } else {
                     messages.send(messages.getSessionFail(), player,
                         Placeholder.component("course", session.getCourse().getDisplayName()));

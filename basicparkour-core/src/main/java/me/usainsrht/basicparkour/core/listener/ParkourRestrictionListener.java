@@ -57,6 +57,8 @@ public final class ParkourRestrictionListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onToggleGlide(@NotNull EntityToggleGlideEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
+        // Only the gliding start is blocked; stopping a glide must never be cancelled.
+        if (!event.isGliding()) return;
         Optional<ParkourSession> sessionOpt = sessionManager.getSession(player);
         if (sessionOpt.isEmpty()) return;
 

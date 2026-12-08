@@ -272,6 +272,75 @@ public final class SQLiteRepository implements ParkourRepository {
 
     @Override
     @NotNull
+    public CompletableFuture<Boolean> deleteRecord(@NotNull UUID playerUuid, @NotNull String courseId) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement stmt = conn.prepareStatement(
+                     "DELETE FROM basicparkour_records WHERE uuid = ? AND course_id = ?");
+                 PreparedStatement ghostStmt = conn.prepareStatement(
+                     "DELETE FROM basicparkour_ghosts WHERE uuid = ? AND course_id = ?")) {
+                stmt.setString(1, playerUuid.toString());
+                stmt.setString(2, courseId);
+                int removed = stmt.executeUpdate();
+                ghostStmt.setString(1, playerUuid.toString());
+                ghostStmt.setString(2, courseId);
+                ghostStmt.executeUpdate();
+                return removed > 0;
+            } catch (SQLException e) {
+                throw new RuntimeException("Failed to delete record", e);
+            }
+        }, ioExecutor);
+    }
+
+    @Override
+    @NotNull
+    public CompletableFuture<Integer> clearCourse(@NotNull String courseId) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement stmt = conn.prepareStatement(
+                     "DELETE FROM basicparkour_records WHERE course_id = ?");
+                 PreparedStatement ghostStmt = conn.prepareStatement(
+                     "DELETE FROM basicparkour_ghosts WHERE course_id = ?")) {
+                stmt.setString(1, courseId);
+                int removed = stmt.executeUpdate();
+                ghostStmt.setString(1, courseId);
+                ghostStmt.executeUpdate();
+                return removed;
+            } catch (SQLException e) {
+                throw new RuntimeException("Failed to clear course records", e);
+            }
+        }, ioExecutor);
+    }
+
+    @Override
+    @NotNull
+    public CompletableFuture<Void> setRecord(@NotNull PlayerRecord record) {
+        return CompletableFuture.runAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement upsert = conn.prepareStatement("""
+                     INSERT INTO basicparkour_records (uuid, player_name, course_id, time_ms, recorded_at, blocks)
+                     VALUES (?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(uuid, course_id) DO UPDATE SET
+                         player_name = excluded.player_name,
+                         time_ms = excluded.time_ms,
+                         recorded_at = excluded.recorded_at,
+                         blocks = excluded.blocks
+                     """)) {
+                upsert.setString(1, record.playerUuid().toString());
+                upsert.setString(2, record.playerName());
+                upsert.setString(3, record.courseId());
+                upsert.setLong(4, record.timeMs());
+                upsert.setLong(5, record.recordedAt());
+                upsert.setInt(6, record.blocks());
+                upsert.executeUpdate();
+            } catch (SQLException e) {
+                throw new RuntimeException("Failed to set record", e);
+            }
+        }, ioExecutor);
+    }
+
+    @Override
+    @NotNull
     public CompletableFuture<Void> saveGhostRecord(@NotNull UUID playerUuid,
                                                     @NotNull String playerName,
                                                     @NotNull String courseId,

@@ -212,6 +212,57 @@ public final class BasicParkourCommand {
                     return Command.SINGLE_SUCCESS;
                 }));
 
+        // leaderboard remove|set|clear (admin)
+        root.then(Commands.literal("leaderboard")
+                .requires(src -> src.getSender().hasPermission(cfg.getPermAdmin()))
+                .then(Commands.literal("remove")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    Bukkit.getOnlinePlayers().forEach(p -> builder.suggest(p.getName()));
+                                    return builder.buildFuture();
+                                })
+                                .then(Commands.argument("courseId", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestLeaderboardIds(builder))
+                                        .executes(ctx -> {
+                                            cmdLbRemove(ctx.getSource().getSender(),
+                                                    StringArgumentType.getString(ctx, "player"),
+                                                    StringArgumentType.getString(ctx, "courseId"));
+                                            return Command.SINGLE_SUCCESS;
+                                        }))))
+                .then(Commands.literal("set")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    Bukkit.getOnlinePlayers().forEach(p -> builder.suggest(p.getName()));
+                                    return builder.buildFuture();
+                                })
+                                .then(Commands.argument("courseId", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestLeaderboardIds(builder))
+                                        .then(Commands.argument("seconds", DoubleArgumentType.doubleArg(0.001))
+                                                .executes(ctx -> {
+                                                    cmdLbSet(ctx.getSource().getSender(),
+                                                            StringArgumentType.getString(ctx, "player"),
+                                                            StringArgumentType.getString(ctx, "courseId"),
+                                                            DoubleArgumentType.getDouble(ctx, "seconds"), 0);
+                                                    return Command.SINGLE_SUCCESS;
+                                                })
+                                                .then(Commands.argument("blocks", IntegerArgumentType.integer(0))
+                                                        .executes(ctx -> {
+                                                            cmdLbSet(ctx.getSource().getSender(),
+                                                                    StringArgumentType.getString(ctx, "player"),
+                                                                    StringArgumentType.getString(ctx, "courseId"),
+                                                                    DoubleArgumentType.getDouble(ctx, "seconds"),
+                                                                    IntegerArgumentType.getInteger(ctx, "blocks"));
+                                                            return Command.SINGLE_SUCCESS;
+                                                        }))))))
+                .then(Commands.literal("clear")
+                        .then(Commands.argument("courseId", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggestLeaderboardIds(builder))
+                                .executes(ctx -> {
+                                    cmdLbClear(ctx.getSource().getSender(),
+                                            StringArgumentType.getString(ctx, "courseId"));
+                                    return Command.SINGLE_SUCCESS;
+                                }))));
+
         // resetpb <player> (admin)
         root.then(Commands.literal(cfg.getCmdResetPb())
                 .requires(src -> src.getSender().hasPermission(cfg.getPermAdmin()))
@@ -842,6 +893,87 @@ public final class BasicParkourCommand {
         plugin.getRepository().deleteRecords(uuid).thenRun(() ->
                 plugin.getScheduler().runGlobal(() ->
                         plugin.getMessages().getResetPbSuccess().send(sender, Placeholder.parsed("player", playerName))));
+    }
+
+    private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
+    suggestLeaderboardIds(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        plugin.getAccessControl().visibleCourses(Bukkit.getConsoleSender())
+                .forEach(c -> builder.suggest(c.getId()));
+        plugin.getAccessControl().visibleTemplates(Bukkit.getConsoleSender())
+                .forEach(t -> builder.suggest(t.leaderboardCourseId()));
+        return builder.buildFuture();
+    }
+
+    /** Resolves an online or previously-seen offline player; null if unknown. */
+    private @Nullable org.bukkit.OfflinePlayer resolveKnownPlayer(@NotNull String name) {
+        Player online = Bukkit.getPlayerExact(name);
+        if (online != null) return online;
+        org.bukkit.OfflinePlayer off = Bukkit.getOfflinePlayer(name);
+        return off.hasPlayedBefore() ? off : null;
+    }
+
+    private void refreshLeaderboardViews(@NotNull String courseId) {
+        if (plugin.getHologramManager() != null) {
+            plugin.getHologramManager().onCourseComplete(courseId, true);
+        }
+        if (plugin.getNpcManager() != null) {
+            plugin.getNpcManager().updateTopHolders(courseId);
+        }
+    }
+
+    private void cmdLbRemove(@NotNull CommandSender sender, @NotNull String playerName, @NotNull String courseId) {
+        org.bukkit.OfflinePlayer target = resolveKnownPlayer(playerName);
+        if (target == null) {
+            send(sender, "<red>Player not found or never played.</red>");
+            return;
+        }
+        plugin.getRepository().deleteRecord(target.getUniqueId(), courseId)
+                .thenAccept(removed -> {
+                    if (removed) refreshLeaderboardViews(courseId);
+                    plugin.getScheduler().runGlobal(() -> send(sender, removed
+                            ? "<green>Removed <white>" + playerName + "</white>'s record on <white>" + courseId + "</white>.</green>"
+                            : "<red>" + playerName + " has no record on " + courseId + ".</red>"));
+                })
+                .exceptionally(ex -> {
+                    plugin.getScheduler().runGlobal(() -> send(sender, "<red>Failed: " + ex.getMessage() + "</red>"));
+                    return null;
+                });
+    }
+
+    private void cmdLbSet(@NotNull CommandSender sender, @NotNull String playerName, @NotNull String courseId,
+                          double seconds, int blocks) {
+        org.bukkit.OfflinePlayer target = resolveKnownPlayer(playerName);
+        if (target == null) {
+            send(sender, "<red>Player not found or never played.</red>");
+            return;
+        }
+        String name = target.getName() != null ? target.getName() : playerName;
+        long timeMs = Math.round(seconds * 1000.0);
+        plugin.getRepository().setRecord(PlayerRecord.of(target.getUniqueId(), name, courseId, timeMs, blocks))
+                .thenRun(() -> {
+                    refreshLeaderboardViews(courseId);
+                    plugin.getScheduler().runGlobal(() -> send(sender, "<green>Set <white>" + name
+                            + "</white>'s record on <white>" + courseId + "</white> to <white>"
+                            + TimerFormatter.format(timeMs) + "</white>"
+                            + (blocks > 0 ? " (" + blocks + " blocks)" : "") + ".</green>"));
+                })
+                .exceptionally(ex -> {
+                    plugin.getScheduler().runGlobal(() -> send(sender, "<red>Failed: " + ex.getMessage() + "</red>"));
+                    return null;
+                });
+    }
+
+    private void cmdLbClear(@NotNull CommandSender sender, @NotNull String courseId) {
+        plugin.getRepository().clearCourse(courseId)
+                .thenAccept(count -> {
+                    refreshLeaderboardViews(courseId);
+                    plugin.getScheduler().runGlobal(() -> send(sender,
+                            "<green>Cleared <white>" + count + "</white> record(s) on <white>" + courseId + "</white>.</green>"));
+                })
+                .exceptionally(ex -> {
+                    plugin.getScheduler().runGlobal(() -> send(sender, "<red>Failed: " + ex.getMessage() + "</red>"));
+                    return null;
+                });
     }
 
     private void cmdGenerate(@NotNull CommandSender sender,

@@ -164,7 +164,10 @@ fall-damage-fails-session: true
 
 # ─── Rewards ──────────────────────────────────────────────────────────────────
 # Console commands run when a player completes this course.
-# {player} is replaced with the player's name.
+# Placeholders: {player}, {time} (formatted), {time_ms}, {time_seconds}, {blocks}, {score}.
+# Simple math is supported on blocks/score/time_ms/time_seconds, e.g. {blocks*10}, {blocks+5}.
+#   - "eco give {player} {blocks*10}"   # 10 per block (endless courses)
+# Endless courses run rewards when the run ends.
 rewards:
   - "give {player} diamond 1"
   - "broadcast &6{player} &ecompleted the Example Course!"

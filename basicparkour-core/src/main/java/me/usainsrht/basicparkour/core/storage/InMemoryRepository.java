@@ -100,4 +100,31 @@ public final class InMemoryRepository implements ParkourRepository {
     public CompletableFuture<Void> deleteRecords(@NotNull UUID playerUuid) {
         return CompletableFuture.runAsync(() -> records.remove(playerUuid));
     }
+
+    @Override
+    @NotNull
+    public CompletableFuture<Boolean> deleteRecord(@NotNull UUID playerUuid, @NotNull String courseId) {
+        return CompletableFuture.supplyAsync(() -> {
+            var map = records.get(playerUuid);
+            return map != null && map.remove(courseId) != null;
+        });
+    }
+
+    @Override
+    @NotNull
+    public CompletableFuture<Integer> clearCourse(@NotNull String courseId) {
+        return CompletableFuture.supplyAsync(() -> {
+            int[] removed = {0};
+            records.values().forEach(m -> { if (m.remove(courseId) != null) removed[0]++; });
+            return removed[0];
+        });
+    }
+
+    @Override
+    @NotNull
+    public CompletableFuture<Void> setRecord(@NotNull PlayerRecord record) {
+        return CompletableFuture.runAsync(() ->
+            records.computeIfAbsent(record.playerUuid(), k -> new ConcurrentHashMap<>())
+                .put(record.courseId(), record));
+    }
 }
