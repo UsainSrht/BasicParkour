@@ -145,13 +145,35 @@ public final class PlayerNameResolver {
      * MiniMessage serializer cannot write them, which used to wipe the whole name. Applied recursively.
      */
     private static @NotNull Component stripInteractivity(@NotNull Component component) {
-        Component stripped = component instanceof net.kyori.adventure.text.ObjectComponent
-            ? Component.empty().style(component.style())
+        Component stripped = component instanceof net.kyori.adventure.text.ObjectComponent obj
+            ? simplifyObject(obj)
             : component;
         stripped = stripped.hoverEvent(null).clickEvent(null).insertion(null);
         List<Component> children = new java.util.ArrayList<>();
         for (Component child : stripped.children()) children.add(stripInteractivity(child));
         return stripped.children(children);
+    }
+
+    /**
+     * MiniMessage can only write player heads that carry exactly one of name / id / texture
+     * ({@code <head:Name>}); anything richer throws "Unclaimed component". Reduce a head to its name
+     * (preferred, works for any account) or its id, keep its hat flag and style; other objects are dropped.
+     */
+    private static @NotNull Component simplifyObject(@NotNull net.kyori.adventure.text.ObjectComponent obj) {
+        if (obj.contents() instanceof net.kyori.adventure.text.object.PlayerHeadObjectContents head) {
+            var builder = net.kyori.adventure.text.object.ObjectContents.playerHead().hat(head.hat());
+            if (head.name() != null) {
+                builder.name(head.name());
+            } else if (head.id() != null) {
+                builder.id(head.id());
+            } else if (head.texture() != null) {
+                builder.texture(head.texture());
+            } else {
+                return Component.empty().style(obj.style());
+            }
+            return Component.object(builder.build()).style(obj.style());
+        }
+        return Component.empty().style(obj.style());
     }
 
     public void clearCache() {

@@ -285,7 +285,7 @@ public final class HologramManager {
                     .thenCompose(board -> plugin.getPlayerNameResolver().resolveAllAsMiniMessage(board)
                             .thenAccept(names -> {
                                 List<String> lines = renderLeaderboardLines(data, formattedCourseName, plainCourseName, board, names, isGen, templateId, command);
-                                applyPapiAndPublish(data, lines);
+                                applyPapiAndPublish(data, lines, true);
                             }));
         } else if (data.getType() == HologramType.COURSE_INFO) {
             plugin.getRepository().getLeaderboard(data.getCourseId(), 1)
@@ -462,15 +462,35 @@ public final class HologramManager {
                 .replace("{limit}", String.valueOf(data.getLimit()));
     }
 
-    private void applyPapiAndPublish(@NotNull ParkourHologramData data, @NotNull List<String> lines) {
+    private void applyPapiAndPublish(@NotNull ParkourHologramData data, @NotNull List<String> rawLines) {
+        applyPapiAndPublish(data, rawLines, false);
+    }
+
+    private void applyPapiAndPublish(@NotNull ParkourHologramData data, @NotNull List<String> rawLines,
+                                     boolean leaderboard) {
+        List<String> papiLines = new ArrayList<>(rawLines);
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            for (int i = 0; i < lines.size(); i++) {
+            for (int i = 0; i < papiLines.size(); i++) {
                 try {
-                    lines.set(i, me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, lines.get(i)));
+                    papiLines.set(i, me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, papiLines.get(i)));
                 } catch (Throwable ignored) {}
             }
         }
-        final HologramDisplayProperties display = config.getDisplayDefaults().overlay(data.getDisplay());
+
+        // Column layout needs a real text display (one LEFT-aligned entity, padded in pixels)
+        final boolean columns = leaderboard && config.isLeaderboardColumns()
+                && activeProvider instanceof FancyHologramsProvider;
+        final List<String> lines = columns
+                ? ColumnLayout.apply(papiLines, config.getLeaderboardColumnGap())
+                : ColumnLayout.stripMarkers(papiLines);
+
+        HologramDisplayProperties merged = config.getDisplayDefaults().overlay(data.getDisplay());
+        if (columns) {
+            merged = merged.overlay(new HologramDisplayProperties(null,
+                    org.bukkit.entity.TextDisplay.TextAlignment.LEFT,
+                    null, null, null, null, null, null, null, null));
+        }
+        final HologramDisplayProperties display = merged;
         plugin.getScheduler().runGlobal(() -> {
             if (activeProvider != null) {
                 activeProvider.createOrUpdateHologram(data.getName(), data.getLocation(), lines, display);

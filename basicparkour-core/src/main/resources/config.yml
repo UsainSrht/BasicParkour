@@ -344,18 +344,28 @@ hologram:
   #   {template_id}  -> Endless/generator template ID (if applicable)
   #   {command}      -> Recommended play command (/basicparkour join <id> or endless <id>)
   leaderboard:
+    # Column layout (FancyHolograms only): names on the left, scores on the right, every other
+    # line (header, footer, empty message) centred. Built with pixel-exact padding (spaces plus bold
+    # zero-width non-joiners) inside ONE left-aligned text display. Put {align} in an entry format
+    # where the left column ends; everything after it is right-aligned. Formats without {align}
+    # still work, their lines are just centred. Set to false to use the plain 'display.alignment'.
+    columns: true
+    # Minimum gap in pixels between the left and right column of the widest entry.
+    column-gap: 12
+
     # Header lines displayed at the top of the hologram.
     header:
       - "<gold>━━━ <bold>{course}</bold> Top {limit} ━━━</gold>"
 
     # Format for each leaderboard entry on standard (time-based) courses.
     # Available placeholders:
+    #   {align}     -> column break: left column before it, right column after it
     #   {rank}      -> 1-based leaderboard position
-    #   {player}    -> Player display name
+    #   {player}    -> Player display name (a head works too: <head:{uuid}>)
     #   {time}      -> Formatted completion time (e.g. 01:23.456)
     #   {time_ms}   -> Completion time in milliseconds
     #   {uuid}      -> Player UUID
-    entry-format: "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <aqua>{time}</aqua>"
+    entry-format: "<yellow>#{rank} </yellow><white>{player}</white>{align}<aqua>{time}</aqua>"
 
     # Format for each leaderboard entry on endless / generated courses (ranked by blocks cleared).
     # Available placeholders:
@@ -365,7 +375,7 @@ hologram:
     #   {time}      -> Elapsed time formatted
     #   {time_ms}   -> Elapsed time in milliseconds
     #   {uuid}      -> Player UUID
-    entry-format-blocks: "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>"
+    entry-format-blocks: "<yellow>#{rank} </yellow><white>{player}</white>{align}<green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>"
 
     # Line displayed when the course has no records yet.
     empty: "<gray>No records yet. Be the first!</gray>"

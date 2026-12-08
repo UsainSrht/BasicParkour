@@ -28,6 +28,8 @@ public final class HologramConfig {
     private List<String> leaderboardFooter;
     private List<String> leaderboardFooterEndless;
     private List<String> leaderboardLines;
+    private boolean leaderboardColumns = true;
+    private int leaderboardColumnGap = 12;
 
     // Course Info
     private List<String> courseInfoHeader;
@@ -78,10 +80,12 @@ public final class HologramConfig {
             this.leaderboardHeader = getStringList(lbSec, "header", List.of("<gold>━━━ <bold>{course}</bold> Top {limit} ━━━</gold>"));
             this.leaderboardEntryFormat = lbSec.getString("entry-format",
                     lbSec.getString("entry_format", lbSec.getString("entry",
-                            "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <aqua>{time}</aqua>")));
+                            "<yellow>#{rank} </yellow><white>{player}</white>{align}<aqua>{time}</aqua>")));
             this.leaderboardEntryFormatBlocks = lbSec.getString("entry-format-blocks",
                     lbSec.getString("entry_format_blocks", lbSec.getString("entry-blocks",
-                            "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>")));
+                            "<yellow>#{rank} </yellow><white>{player}</white>{align}<green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>")));
+            this.leaderboardColumns = lbSec.getBoolean("columns", true);
+            this.leaderboardColumnGap = Math.max(0, lbSec.getInt("column-gap", 12));
             this.leaderboardEmpty = lbSec.getString("empty", "<gray>No records yet. Be the first!</gray>");
             this.leaderboardFooter = getStringList(lbSec, "footer", List.of("<gray>Race now: <white>/basicparkour join {course_id}</white></gray>"));
             this.leaderboardFooterEndless = getStringList(lbSec, "footer-endless",
@@ -89,12 +93,14 @@ public final class HologramConfig {
             this.leaderboardLines = lbSec.isList("lines") ? lbSec.getStringList("lines") : null;
         } else {
             this.leaderboardHeader = List.of("<gold>━━━ <bold>{course}</bold> Top {limit} ━━━</gold>");
-            this.leaderboardEntryFormat = "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <aqua>{time}</aqua>";
-            this.leaderboardEntryFormatBlocks = "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>";
+            this.leaderboardEntryFormat = "<yellow>#{rank} </yellow><white>{player}</white>{align}<aqua>{time}</aqua>";
+            this.leaderboardEntryFormatBlocks = "<yellow>#{rank} </yellow><white>{player}</white>{align}<green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>";
             this.leaderboardEmpty = "<gray>No records yet. Be the first!</gray>";
             this.leaderboardFooter = List.of("<gray>Race now: <white>/basicparkour join {course_id}</white></gray>");
             this.leaderboardFooterEndless = List.of("<gray>Play now: <white>/basicparkour endless {template_id}</white></gray>");
             this.leaderboardLines = null;
+            this.leaderboardColumns = true;
+            this.leaderboardColumnGap = 12;
         }
 
         // Course Info
@@ -136,12 +142,14 @@ public final class HologramConfig {
         this.displayDefaults = HologramDisplayProperties.EMPTY;
 
         this.leaderboardHeader = List.of("<gold>━━━ <bold>{course}</bold> Top {limit} ━━━</gold>");
-        this.leaderboardEntryFormat = "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <aqua>{time}</aqua>";
-        this.leaderboardEntryFormatBlocks = "<yellow>#{rank} </yellow><white>{player}</white> <gray>—</gray> <green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>";
+        this.leaderboardEntryFormat = "<yellow>#{rank} </yellow><white>{player}</white>{align}<aqua>{time}</aqua>";
+        this.leaderboardEntryFormatBlocks = "<yellow>#{rank} </yellow><white>{player}</white>{align}<green>{blocks} blocks</green> <dark_gray>({time})</dark_gray>";
         this.leaderboardEmpty = "<gray>No records yet. Be the first!</gray>";
         this.leaderboardFooter = List.of("<gray>Race now: <white>/basicparkour join {course_id}</white></gray>");
         this.leaderboardFooterEndless = List.of("<gray>Play now: <white>/basicparkour endless {template_id}</white></gray>");
         this.leaderboardLines = null;
+        this.leaderboardColumns = true;
+        this.leaderboardColumnGap = 12;
 
         this.courseInfoHeader = List.of("<gradient:#ff9a9e:#fecfef><bold>{course}</bold></gradient>");
         this.courseInfoCheckpoints = "<gray>Checkpoints: <white>{checkpoints}</white></gray>";
@@ -219,6 +227,16 @@ public final class HologramConfig {
 
     public @Nullable List<String> getLeaderboardLines() {
         return leaderboardLines != null ? Collections.unmodifiableList(leaderboardLines) : null;
+    }
+
+    /** Whether leaderboard holograms use the pixel-aligned column layout (FancyHolograms only). */
+    public boolean isLeaderboardColumns() {
+        return leaderboardColumns;
+    }
+
+    /** Minimum gap in pixels between the left and right column. */
+    public int getLeaderboardColumnGap() {
+        return leaderboardColumnGap;
     }
 
     // Course Info
