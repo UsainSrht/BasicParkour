@@ -168,6 +168,14 @@ max-height-deviation: 15
 # Higher = faster, straighter approach; lower = slower, noisier. Default 0.7.
 # optimal-y-pull: 0.7
 
+# ── Rewards (optional) ───────────────────────────────────────────────────────
+# Console commands run when the run ends: an endless run ending (falling off, or /bp leave, with at
+# least 1 block) or a fixed-length run being completed.
+# Placeholders: {player}, {time} (formatted), {time_ms}, {time_seconds}, {blocks}, {score}.
+# Simple math works on blocks/score/time_ms/time_seconds, e.g. {blocks*10}, {blocks+5}.
+# rewards:
+#   - "money add {player} {blocks*10}"
+
 # ── Difficulty overrides (optional) ──────────────────────────────────────────
 # Vanilla Minecraft physics note:
 # Maximum vanilla jump height without potion effects is 1.25 blocks (+1 block elevation).

@@ -72,6 +72,7 @@ public final class BasicParkourPlugin extends JavaPlugin {
     private me.usainsrht.basicparkour.core.tab.TabHook tabHook;
     private me.usainsrht.basicparkour.core.hologram.HologramManager hologramManager;
     private me.usainsrht.basicparkour.core.display.PlayerNameResolver playerNameResolver;
+    private me.usainsrht.basicparkour.core.placeholder.PlaceholderService placeholderService;
     private me.usainsrht.basicparkour.core.access.AccessControl accessControl;
     private me.usainsrht.basicparkour.core.npc.NpcManager npcManager;
     private me.usainsrht.basicparkour.core.listener.GeneratorEntryListener entryListener;
@@ -411,6 +412,14 @@ public final class BasicParkourPlugin extends JavaPlugin {
     /** Which courses / endless templates a player may see and play. */
     public me.usainsrht.basicparkour.core.access.AccessControl getAccessControl() {
         return accessControl;
+    }
+
+    /** Data behind the PlaceholderAPI / MiniPlaceholders expansions (cached leaderboards, personal bests...). */
+    public synchronized me.usainsrht.basicparkour.core.placeholder.PlaceholderService getPlaceholderService() {
+        if (placeholderService == null) {
+            placeholderService = new me.usainsrht.basicparkour.core.placeholder.PlaceholderService(this);
+        }
+        return placeholderService;
     }
 
     /** Resolves leaderboard/record player names through the configurable player-display format. */

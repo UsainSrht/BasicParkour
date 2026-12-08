@@ -2,270 +2,163 @@ package me.usainsrht.basicparkour.core.papi;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import me.usainsrht.basicparkour.api.BasicParkourAPI;
-import me.usainsrht.basicparkour.api.course.ParkourCourse;
-import me.usainsrht.basicparkour.api.session.ParkourSession;
 import me.usainsrht.basicparkour.core.BasicParkourPlugin;
-import me.usainsrht.basicparkour.core.util.TimerFormatter;
+import me.usainsrht.basicparkour.core.placeholder.PlaceholderService;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Locale;
 
 /**
- * PlaceholderAPI expansion for BasicParkour.
+ * PlaceholderAPI expansion for BasicParkour (identifier {@code basicparkour}). See PLACEHOLDERS.md for the
+ * full list. {@code <course>} is a course id, or a generator template id / leaderboard id for endless runs.
  *
- * <p>Supported placeholders:
- * <ul>
- *   <li>{@code %basicparkour_course_count%}</li>
- *   <li>{@code %basicparkour_in_session%}</li>
- *   <li>{@code %basicparkour_current_course%}</li>
- *   <li>{@code %basicparkour_current_time%}</li>
- *   <li>{@code %basicparkour_current_checkpoint%}</li>
- *   <li>{@code %basicparkour_pb_<courseId>%}</li>
- *   <li>{@code %basicparkour_pb_raw_<courseId>%}</li>
- *   <li>{@code %basicparkour_top_player_<courseId>_<rank>%}</li>
- *   <li>{@code %basicparkour_top_time_<courseId>_<rank>%}</li>
- * </ul>
- * </p>
+ * <p><b>General</b>: {@code course_count}, {@code active_sessions}, {@code course_display_<course>},
+ * {@code course_checkpoints_<course>}, {@code course_players_<course>}</p>
+ * <p><b>Leaderboard</b>: {@code top_<field>_<course>[_<rank>]} and {@code record_<field>_<course>} (rank 1),
+ * field = player | display | uuid | time | time_raw | blocks | score; {@code total_<course>}</p>
+ * <p><b>Player</b>: {@code pb[_raw|_blocks]_<course>}, {@code position_<course>}; with no course they use the
+ * course the player is currently running</p>
+ * <p><b>Session</b>: {@code in_session}, {@code current_course}, {@code current_course_display},
+ * {@code current_time}, {@code current_time_raw}, {@code current_checkpoint}, {@code current_checkpoint_total},
+ * {@code current_blocks}, {@code current_score}, {@code current_progress}, {@code current_pb},
+ * {@code current_pb_raw}, {@code current_pb_blocks}, {@code current_position}</p>
  */
 public final class BasicParkourExpansion extends PlaceholderExpansion {
 
-    private final BasicParkourPlugin plugin;
+    /** Longest first, so {@code time_raw} wins over {@code time}. */
+    private static final String[] TOP_FIELD_ORDER = {"time_raw", "player", "display", "uuid", "blocks", "score", "time"};
 
-    // Short-lived async caches for DB queries (TTL = 10 seconds)
-    private static final long CACHE_TTL_MS = 10_000L;
-    private final Map<String, CacheEntry<String>> pbCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topPlayerCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topTimeCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topBlocksCache = new ConcurrentHashMap<>();
+    private final BasicParkourPlugin plugin;
+    private final PlaceholderService svc;
 
     public BasicParkourExpansion(@NotNull BasicParkourPlugin plugin) {
         this.plugin = plugin;
+        this.svc = plugin.getPlaceholderService();
     }
 
-    @Override
-    @NotNull
-    public String getIdentifier() {
-        return "basicparkour";
-    }
+    @Override public @NotNull String getIdentifier() { return "basicparkour"; }
+    @Override public @NotNull String getAuthor() { return "UsainSrht"; }
+    @Override public @NotNull String getVersion() { return plugin.getPluginMeta().getVersion(); }
+    @Override public boolean persist() { return true; }
 
     @Override
-    @NotNull
-    public String getAuthor() {
-        return "UsainSrht";
-    }
+    public @Nullable String onRequest(@Nullable OfflinePlayer offline, @NotNull String params) {
+        String p = params.toLowerCase(Locale.ROOT);
+        Player player = offline != null && offline.isOnline() ? offline.getPlayer() : null;
 
-    @Override
-    @NotNull
-    public String getVersion() {
-        return plugin.getPluginMeta().getVersion();
-    }
-
-    @Override
-    public boolean persist() {
-        return true;
-    }
-
-    @Override
-    @Nullable
-    public String onRequest(@Nullable OfflinePlayer offlinePlayer, @NotNull String params) {
-        Player player = offlinePlayer != null && offlinePlayer.isOnline() ? offlinePlayer.getPlayer() : null;
-
-        if (params.equalsIgnoreCase("course_count")) {
-            return String.valueOf(BasicParkourAPI.get().getCourseRegistry().getCourses().size());
+        // ── General ──
+        switch (p) {
+            case "course_count":
+                return String.valueOf(BasicParkourAPI.get().getCourseRegistry().getCourses().size());
+            case "active_sessions":
+                return String.valueOf(plugin.getSessionManager().getActiveSessions().size());
+            case "in_session":
+                return String.valueOf(player != null && plugin.getSessionManager().getSession(player).isPresent());
+            default:
         }
 
-        if (params.equalsIgnoreCase("in_session")) {
-            if (player == null) return "false";
-            return String.valueOf(plugin.getSessionManager().getSession(player).isPresent());
+        // ── Current session ──
+        if (p.startsWith("current_")) {
+            return current(offline, player, p.substring(8));
         }
 
-        if (params.equalsIgnoreCase("current_course")) {
-            if (player == null) return "None";
-            return plugin.getSessionManager().getSession(player)
-                    .map(s -> s.getCourse().getId())
-                    .orElse("None");
+        // ── Player values on the current course (no course given) ──
+        switch (p) {
+            case "pb": return pb("time", offline, currentCourse(player));
+            case "pb_raw": return pb("time_raw", offline, currentCourse(player));
+            case "pb_blocks": return pb("blocks", offline, currentCourse(player));
+            case "position": return position(offline, currentCourse(player));
+            case "total": return currentCourse(player) == null ? PlaceholderService.NONE : svc.total(currentCourse(player));
+            default:
         }
 
-        if (params.equalsIgnoreCase("current_time")) {
-            if (player == null) return "00:00.000";
-            return plugin.getSessionManager().getSession(player)
-                    .map(s -> TimerFormatter.format(s.getElapsedMillis()))
-                    .orElse("00:00.000");
-        }
-
-        if (params.equalsIgnoreCase("current_checkpoint")) {
-            if (player == null) return "0";
-            return plugin.getSessionManager().getSession(player)
-                    .map(s -> String.valueOf(s.getCurrentCheckpointIndex()))
-                    .orElse("0");
-        }
-
-        if (params.equalsIgnoreCase("current_blocks")) {
-            if (player == null) return "0";
-            return plugin.getSessionManager().getSession(player)
-                    .map(s -> String.valueOf(Math.max(0, s.getCurrentCheckpointIndex())))
-                    .orElse("0");
-        }
-
-        // %basicparkour_pb_blocks_<courseId>%
-        if (params.toLowerCase().startsWith("pb_blocks_")) {
-            if (offlinePlayer == null) return "0";
-            String courseId = params.substring(10);
-            String cacheKey = offlinePlayer.getUniqueId() + ":" + courseId + ":blocks";
-
-            CacheEntry<String> cached = pbCache.get(cacheKey);
-            long now = System.currentTimeMillis();
-            if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-                return cached.value;
+        // ── Leaderboard entries ──
+        for (String prefix : new String[] {"top_", "record_"}) {
+            if (!p.startsWith(prefix)) continue;
+            String rest = params.substring(prefix.length());
+            for (String field : TOP_FIELD_ORDER) {
+                if (!rest.toLowerCase(Locale.ROOT).startsWith(field + "_")) continue;
+                String target = rest.substring(field.length() + 1);
+                CourseRank cr = prefix.equals("record_") ? new CourseRank(target, 1) : parseCourseRank(target);
+                if (field.equals("display")) {
+                    return PlaceholderService.legacy(svc.topDisplay(cr.course, cr.rank));
+                }
+                return svc.top(field, cr.course, cr.rank);
             }
-
-            plugin.getRepository().getPersonalBest(offlinePlayer.getUniqueId(), courseId)
-                    .thenAccept(opt -> {
-                        String val = opt.map(r -> String.valueOf(r.blocks())).orElse("0");
-                        pbCache.put(cacheKey, new CacheEntry<>(val, System.currentTimeMillis()));
-                    });
-
-            return cached != null ? cached.value : "...";
         }
 
-        // %basicparkour_pb_<courseId>%
-        if (params.toLowerCase().startsWith("pb_")) {
-            if (offlinePlayer == null) return "None";
-            boolean raw = params.toLowerCase().startsWith("pb_raw_");
-            String courseId = raw ? params.substring(7) : params.substring(3);
-            String cacheKey = offlinePlayer.getUniqueId() + ":" + courseId + (raw ? ":raw" : "");
+        // ── Personal best (pb_blocks_ / pb_raw_ before pb_) ──
+        if (p.startsWith("pb_blocks_")) return pb("blocks", offline, params.substring(10));
+        if (p.startsWith("pb_raw_")) return pb("time_raw", offline, params.substring(7));
+        if (p.startsWith("pb_")) return pb("time", offline, params.substring(3));
 
-            CacheEntry<String> cached = pbCache.get(cacheKey);
-            long now = System.currentTimeMillis();
-            if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-                return cached.value;
-            }
-
-            // Async trigger cache fill
-            plugin.getRepository().getPersonalBest(offlinePlayer.getUniqueId(), courseId)
-                    .thenAccept(opt -> {
-                        String val = opt.map(r -> raw ? String.valueOf(r.timeMs()) : TimerFormatter.format(r.timeMs())).orElse("None");
-                        pbCache.put(cacheKey, new CacheEntry<>(val, System.currentTimeMillis()));
-                    });
-
-            return cached != null ? cached.value : "...";
-        }
-
-        // %basicparkour_top_player_<courseId>_<rank>%
-        if (params.toLowerCase().startsWith("top_player_")) {
-            String sub = params.substring(11);
-            int lastUnderscore = sub.lastIndexOf('_');
-            if (lastUnderscore == -1) return "None";
-
-            String courseId = sub.substring(0, lastUnderscore);
-            int rank;
-            try {
-                rank = Integer.parseInt(sub.substring(lastUnderscore + 1));
-            } catch (NumberFormatException e) {
-                return "None";
-            }
-
-            String cacheKey = courseId + ":" + rank;
-            CacheEntry<String> cached = topPlayerCache.get(cacheKey);
-            long now = System.currentTimeMillis();
-            if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-                return cached.value;
-            }
-
-            plugin.getRepository().getLeaderboard(courseId, Math.max(10, rank))
-                    .thenAccept(board -> {
-                        for (var entry : board) {
-                            topPlayerCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(entry.playerName(), System.currentTimeMillis()));
-                            topTimeCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(TimerFormatter.format(entry.timeMs()), System.currentTimeMillis()));
-                            topBlocksCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(String.valueOf(entry.blocks()), System.currentTimeMillis()));
-                        }
-                    });
-
-            return cached != null ? cached.value : "...";
-        }
-
-        // %basicparkour_top_time_<courseId>_<rank>%
-        if (params.toLowerCase().startsWith("top_time_")) {
-            String sub = params.substring(9);
-            int lastUnderscore = sub.lastIndexOf('_');
-            if (lastUnderscore == -1) return "None";
-
-            String courseId = sub.substring(0, lastUnderscore);
-            int rank;
-            try {
-                rank = Integer.parseInt(sub.substring(lastUnderscore + 1));
-            } catch (NumberFormatException e) {
-                return "None";
-            }
-
-            String cacheKey = courseId + ":" + rank;
-            CacheEntry<String> cached = topTimeCache.get(cacheKey);
-            long now = System.currentTimeMillis();
-            if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-                return cached.value;
-            }
-
-            plugin.getRepository().getLeaderboard(courseId, Math.max(10, rank))
-                    .thenAccept(board -> {
-                        for (var entry : board) {
-                            topPlayerCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(entry.playerName(), System.currentTimeMillis()));
-                            topTimeCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(TimerFormatter.format(entry.timeMs()), System.currentTimeMillis()));
-                            topBlocksCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(String.valueOf(entry.blocks()), System.currentTimeMillis()));
-                        }
-                    });
-
-            return cached != null ? cached.value : "...";
-        }
-
-        // %basicparkour_top_blocks_<courseId>_<rank>%
-        if (params.toLowerCase().startsWith("top_blocks_")) {
-            String sub = params.substring(11);
-            int lastUnderscore = sub.lastIndexOf('_');
-            if (lastUnderscore == -1) return "0";
-
-            String courseId = sub.substring(0, lastUnderscore);
-            int rank;
-            try {
-                rank = Integer.parseInt(sub.substring(lastUnderscore + 1));
-            } catch (NumberFormatException e) {
-                return "0";
-            }
-
-            String cacheKey = courseId + ":" + rank;
-            CacheEntry<String> cached = topBlocksCache.get(cacheKey);
-            long now = System.currentTimeMillis();
-            if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-                return cached.value;
-            }
-
-            plugin.getRepository().getLeaderboard(courseId, Math.max(10, rank))
-                    .thenAccept(board -> {
-                        for (var entry : board) {
-                            topPlayerCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(entry.playerName(), System.currentTimeMillis()));
-                            topTimeCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(TimerFormatter.format(entry.timeMs()), System.currentTimeMillis()));
-                            topBlocksCache.put(courseId + ":" + entry.rank(),
-                                    new CacheEntry<>(String.valueOf(entry.blocks()), System.currentTimeMillis()));
-                        }
-                    });
-
-            return cached != null ? cached.value : "...";
-        }
+        // ── Per-course values ──
+        if (p.startsWith("position_")) return position(offline, params.substring(9));
+        if (p.startsWith("total_")) return svc.total(params.substring(6));
+        if (p.startsWith("course_display_")) return PlaceholderService.legacy(svc.courseDisplay(params.substring(15)));
+        if (p.startsWith("course_checkpoints_")) return String.valueOf(svc.courseCheckpoints(params.substring(19)));
+        if (p.startsWith("course_players_")) return String.valueOf(svc.coursePlayers(params.substring(15)));
 
         return null;
     }
 
-    private record CacheEntry<T>(T value, long timestamp) {}
+    // ── Helpers ────────────────────────────────────────────────────────────
+
+    private @Nullable String currentCourse(@Nullable Player player) {
+        return player == null ? null : svc.currentCourseId(player);
+    }
+
+    private @NotNull String pb(@NotNull String field, @Nullable OfflinePlayer offline, @Nullable String course) {
+        boolean numeric = !field.equals("time");
+        if (offline == null || course == null) return numeric ? "0" : PlaceholderService.NONE;
+        String v = svc.pb(field, offline.getUniqueId(), course);
+        return v != null ? v : PlaceholderService.NONE;
+    }
+
+    private @NotNull String position(@Nullable OfflinePlayer offline, @Nullable String course) {
+        if (offline == null || course == null) return PlaceholderService.UNRANKED;
+        return svc.position(offline.getUniqueId(), course);
+    }
+
+    private @Nullable String current(@Nullable OfflinePlayer offline, @Nullable Player player, @NotNull String key) {
+        switch (key) {
+            case "course_display":
+                return player == null ? PlaceholderService.NONE : PlaceholderService.legacy(svc.currentCourseDisplay(player));
+            case "pb": return pb("time", offline, currentCourse(player));
+            case "pb_raw": return pb("time_raw", offline, currentCourse(player));
+            case "pb_blocks": return pb("blocks", offline, currentCourse(player));
+            case "position": return position(offline, currentCourse(player));
+            default:
+        }
+        if (player != null) return svc.current(player, key);
+        return switch (key) {
+            case "course" -> PlaceholderService.NONE;
+            case "time" -> "00:00.000";
+            case "time_raw", "checkpoint", "checkpoint_total", "blocks", "score", "progress" -> "0";
+            default -> null;
+        };
+    }
+
+    private record CourseRank(String course, int rank) {}
+
+    /**
+     * Splits {@code <course>[_<rank>]}. A whole string that is a known course wins, so a course called
+     * {@code level_2} still works without a rank; otherwise a trailing number is the rank.
+     */
+    private @NotNull CourseRank parseCourseRank(@NotNull String rest) {
+        if (svc.isKnownCourse(rest)) return new CourseRank(rest, 1);
+        int i = rest.lastIndexOf('_');
+        if (i > 0) {
+            try {
+                int rank = Integer.parseInt(rest.substring(i + 1));
+                if (rank >= 1) return new CourseRank(rest.substring(0, i), rank);
+            } catch (NumberFormatException ignored) {
+                // no rank given
+            }
+        }
+        return new CourseRank(rest, 1);
+    }
 }

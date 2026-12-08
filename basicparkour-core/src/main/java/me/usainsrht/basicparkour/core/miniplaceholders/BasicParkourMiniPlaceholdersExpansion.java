@@ -2,37 +2,65 @@ package me.usainsrht.basicparkour.core.miniplaceholders;
 
 import io.github.miniplaceholders.api.Expansion;
 import me.usainsrht.basicparkour.api.BasicParkourAPI;
-import me.usainsrht.basicparkour.api.course.ParkourCourse;
-import me.usainsrht.basicparkour.api.session.ParkourSession;
-import me.usainsrht.basicparkour.api.storage.LeaderboardEntry;
-import me.usainsrht.basicparkour.api.storage.PlayerRecord;
 import me.usainsrht.basicparkour.core.BasicParkourPlugin;
-import me.usainsrht.basicparkour.core.util.TimerFormatter;
+import me.usainsrht.basicparkour.core.placeholder.PlaceholderService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
+import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 /**
- * Registers MiniPlaceholders expansion for BasicParkour with both audience and global placeholders.
+ * MiniPlaceholders expansion for BasicParkour (namespace {@code basicparkour}). See PLACEHOLDERS.md for the
+ * full list. Arguments are separated by {@code :}, e.g. {@code <basicparkour_top_player:spiral:1>}.
+ * {@code <course>} is a course id, or a generator template id / leaderboard id for endless runs.
+ *
+ * <p><b>Global</b> (no player needed): {@code course_count}, {@code active_sessions},
+ * {@code course_display:<course>}, {@code course_checkpoints:<course>}, {@code course_players:<course>},
+ * {@code total:<course>}, and the leaderboard entries {@code top_<field>:<course>[:<rank>]} with field =
+ * player | display | uuid | time | time_raw | blocks | score. {@code top_display} inserts the full
+ * player-display component, so heads and prefixes show up; the others are plain text.</p>
+ *
+ * <p><b>Audience</b> (the viewing player): {@code in_session}, {@code current_course},
+ * {@code current_course_display}, {@code current_time}, {@code current_time_raw}, {@code current_checkpoint},
+ * {@code current_checkpoint_total}, {@code current_blocks}, {@code current_score}, {@code current_progress},
+ * {@code current_pb[_raw|_blocks]}, {@code current_position}, {@code pb[_raw|_blocks][:<course>]},
+ * {@code position[:<course>]}, {@code is_ghost_enabled}. Without a course, {@code pb} and {@code position}
+ * use the course the player is running.</p>
+ *
+ * <p>Also {@code player_display:<uuid>}, used by leaderboard holograms.</p>
  */
 public final class BasicParkourMiniPlaceholdersExpansion {
 
-    private final BasicParkourPlugin plugin;
-    private Expansion expansion;
+    private static final String[] TOP_FIELDS = {"player", "uuid", "time", "time_raw", "blocks", "score"};
 
-    private static final long CACHE_TTL_MS = 10_000L;
-    private final Map<String, CacheEntry<String>> pbCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topPlayerCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topTimeCache = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<String>> topBlocksCache = new ConcurrentHashMap<>();
+    private final BasicParkourPlugin plugin;
+    private final PlaceholderService svc;
+    private Expansion expansion;
 
     public BasicParkourMiniPlaceholdersExpansion(@NotNull BasicParkourPlugin plugin) {
         this.plugin = plugin;
+        this.svc = plugin.getPlaceholderService();
+    }
+
+    private static @NotNull Tag text(@NotNull String s) {
+        return Tag.selfClosingInserting(Component.text(s));
+    }
+
+    private static @Nullable String arg(@NotNull ArgumentQueue q) {
+        return q.hasNext() ? q.pop().value() : null;
+    }
+
+    private static int rank(@NotNull ArgumentQueue q) {
+        if (!q.hasNext()) return 1;
+        try {
+            return Math.max(1, Integer.parseInt(q.pop().value()));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
     }
 
     public void register() {
@@ -40,180 +68,110 @@ public final class BasicParkourMiniPlaceholdersExpansion {
                 .author("UsainSrht")
                 .version(plugin.getPluginMeta().getVersion());
 
-        // ── Global Placeholders ───────────────────────────────────────────
+        // ── Global ────────────────────────────────────────────────────────
 
-        // <basicparkour_course_count>
-        builder.globalPlaceholder("course_count", (queue, ctx) ->
-                Tag.selfClosingInserting(Component.text(BasicParkourAPI.get().getCourseRegistry().getCourses().size())));
+        builder.globalPlaceholder("course_count", (q, ctx) ->
+                text(String.valueOf(BasicParkourAPI.get().getCourseRegistry().getCourses().size())));
+        builder.globalPlaceholder("active_sessions", (q, ctx) ->
+                text(String.valueOf(plugin.getSessionManager().getActiveSessions().size())));
 
-        // <basicparkour_active_sessions>
-        builder.globalPlaceholder("active_sessions", (queue, ctx) ->
-                Tag.selfClosingInserting(Component.text(plugin.getSessionManager().getActiveSessions().size())));
-
-        // <basicparkour_course_display:<courseId>>
-        builder.globalPlaceholder("course_display", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("None"));
-            String courseId = queue.pop().value();
-            Optional<ParkourCourse> opt = BasicParkourAPI.get().getCourseRegistry().getCourse(courseId);
-            return opt.map(course -> Tag.selfClosingInserting(course.getDisplayName()))
-                    .orElseGet(() -> Tag.selfClosingInserting(Component.text("None")));
+        builder.globalPlaceholder("course_display", (q, ctx) -> {
+            String course = arg(q);
+            return Tag.selfClosingInserting(course == null ? Component.text(PlaceholderService.NONE) : svc.courseDisplay(course));
+        });
+        builder.globalPlaceholder("course_checkpoints", (q, ctx) -> {
+            String course = arg(q);
+            return text(course == null ? "0" : String.valueOf(svc.courseCheckpoints(course)));
+        });
+        builder.globalPlaceholder("course_players", (q, ctx) -> {
+            String course = arg(q);
+            return text(course == null ? "0" : String.valueOf(svc.coursePlayers(course)));
+        });
+        builder.globalPlaceholder("total", (q, ctx) -> {
+            String course = arg(q);
+            return text(course == null ? PlaceholderService.NONE : svc.total(course));
         });
 
-        // <basicparkour_course_checkpoints:<courseId>>
-        builder.globalPlaceholder("course_checkpoints", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("0"));
-            String courseId = queue.pop().value();
-            Optional<ParkourCourse> opt = BasicParkourAPI.get().getCourseRegistry().getCourse(courseId);
-            return opt.map(course -> Tag.selfClosingInserting(Component.text(course.getCheckpoints().size())))
-                    .orElseGet(() -> Tag.selfClosingInserting(Component.text("0")));
+        // <basicparkour_top_<field>:<course>[:<rank>]>
+        for (String field : TOP_FIELDS) {
+            builder.globalPlaceholder("top_" + field, (q, ctx) -> {
+                String course = arg(q);
+                if (course == null) return text(PlaceholderService.NONE);
+                String v = svc.top(field, course, rank(q));
+                return text(v != null ? v : PlaceholderService.NONE);
+            });
+        }
+        // <basicparkour_top_display:<course>[:<rank>]>  (full component: prefix, heads...)
+        builder.globalPlaceholder("top_display", (q, ctx) -> {
+            String course = arg(q);
+            if (course == null) return text(PlaceholderService.NONE);
+            return Tag.selfClosingInserting(svc.topDisplay(course, rank(q)));
         });
 
-        // <basicparkour_top_player:<courseId>:<rank>>
-        builder.globalPlaceholder("top_player", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("None"));
-            String courseId = queue.pop().value();
-            int rank = 1;
-            if (queue.hasNext()) {
+        // <basicparkour_player_display:<uuid>>  (leaderboard holograms: the resolved player-display component,
+        // player heads included, inserted without a MiniMessage text round trip)
+        builder.globalPlaceholder("player_display", (q, ctx) -> {
+            String raw = arg(q);
+            if (raw != null) {
                 try {
-                    rank = Integer.parseInt(queue.pop().value());
-                } catch (NumberFormatException ignored) {}
+                    Component c = plugin.getPlayerNameResolver().tagComponent(UUID.fromString(raw));
+                    if (c != null) return Tag.selfClosingInserting(c);
+                } catch (IllegalArgumentException ignored) {
+                    // not a UUID
+                }
             }
-            return Tag.selfClosingInserting(Component.text(getTopPlayer(courseId, rank)));
+            return text("?");
         });
 
-        // <basicparkour_top_time:<courseId>:<rank>>
-        builder.globalPlaceholder("top_time", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("None"));
-            String courseId = queue.pop().value();
-            int rank = 1;
-            if (queue.hasNext()) {
-                try {
-                    rank = Integer.parseInt(queue.pop().value());
-                } catch (NumberFormatException ignored) {}
-            }
-            return Tag.selfClosingInserting(Component.text(getTopTime(courseId, rank, false)));
+        // ── Audience: current session ─────────────────────────────────────
+
+        builder.audiencePlaceholder(Player.class, "in_session", (player, q, ctx) ->
+                text(String.valueOf(plugin.getSessionManager().getSession(player).isPresent())));
+        builder.audiencePlaceholder(Player.class, "current_course_display", (player, q, ctx) ->
+                Tag.selfClosingInserting(svc.currentCourseDisplay(player)));
+        for (String key : new String[] {"course", "time", "time_raw", "checkpoint", "checkpoint_total",
+                "blocks", "score", "progress"}) {
+            builder.audiencePlaceholder(Player.class, "current_" + key, (player, q, ctx) -> {
+                String v = svc.current(player, key);
+                return text(v != null ? v : PlaceholderService.NONE);
+            });
+        }
+
+        // ── Audience: personal best & position ────────────────────────────
+
+        for (String[] pair : new String[][] {{"pb", "time"}, {"pb_raw", "time_raw"}, {"pb_blocks", "blocks"}}) {
+            String name = pair[0];
+            String field = pair[1];
+            builder.audiencePlaceholder(Player.class, name, (player, q, ctx) -> {
+                String course = arg(q);
+                if (course == null) course = svc.currentCourseId(player);
+                return text(pbValue(field, player, course));
+            });
+            builder.audiencePlaceholder(Player.class, "current_" + name, (player, q, ctx) ->
+                    text(pbValue(field, player, svc.currentCourseId(player))));
+        }
+        builder.audiencePlaceholder(Player.class, "position", (player, q, ctx) -> {
+            String course = arg(q);
+            if (course == null) course = svc.currentCourseId(player);
+            return text(course == null ? PlaceholderService.UNRANKED : svc.position(player.getUniqueId(), course));
         });
-
-        // <basicparkour_top_time_raw:<courseId>:<rank>>
-        builder.globalPlaceholder("top_time_raw", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("0"));
-            String courseId = queue.pop().value();
-            int rank = 1;
-            if (queue.hasNext()) {
-                try {
-                    rank = Integer.parseInt(queue.pop().value());
-                } catch (NumberFormatException ignored) {}
-            }
-            return Tag.selfClosingInserting(Component.text(getTopTime(courseId, rank, true)));
-        });
-
-        // <basicparkour_top_blocks:<courseId>:<rank>>
-        builder.globalPlaceholder("top_blocks", (queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("0"));
-            String courseId = queue.pop().value();
-            int rank = 1;
-            if (queue.hasNext()) {
-                try {
-                    rank = Integer.parseInt(queue.pop().value());
-                } catch (NumberFormatException ignored) {}
-            }
-            return Tag.selfClosingInserting(Component.text(getTopBlocks(courseId, rank)));
-        });
-
-        // ── Audience Placeholders ─────────────────────────────────────────
-
-        // <basicparkour_in_session>
-        builder.audiencePlaceholder(Player.class, "in_session", (player, queue, ctx) -> {
-            boolean inSession = plugin.getSessionManager().getSession(player).isPresent();
-            return Tag.selfClosingInserting(Component.text(inSession));
-        });
-
-        // <basicparkour_current_course>
-        builder.audiencePlaceholder(Player.class, "current_course", (player, queue, ctx) -> {
-            String course = plugin.getSessionManager().getSession(player)
-                    .map(s -> s.getCourse().getId())
-                    .orElse("None");
-            return Tag.selfClosingInserting(Component.text(course));
-        });
-
-        // <basicparkour_current_course_display>
-        builder.audiencePlaceholder(Player.class, "current_course_display", (player, queue, ctx) -> {
-            Optional<ParkourSession> session = plugin.getSessionManager().getSession(player);
-            if (session.isPresent()) {
-                return Tag.selfClosingInserting(session.get().getCourse().getDisplayName());
-            }
-            return Tag.selfClosingInserting(Component.text("None"));
-        });
-
-        // <basicparkour_current_time>
-        builder.audiencePlaceholder(Player.class, "current_time", (player, queue, ctx) -> {
-            String time = plugin.getSessionManager().getSession(player)
-                    .map(s -> TimerFormatter.format(s.getElapsedMillis()))
-                    .orElse("00:00.000");
-            return Tag.selfClosingInserting(Component.text(time));
-        });
-
-        // <basicparkour_current_time_raw>
-        builder.audiencePlaceholder(Player.class, "current_time_raw", (player, queue, ctx) -> {
-            long time = plugin.getSessionManager().getSession(player)
-                    .map(ParkourSession::getElapsedMillis)
-                    .orElse(0L);
-            return Tag.selfClosingInserting(Component.text(time));
-        });
-
-        // <basicparkour_current_checkpoint>
-        builder.audiencePlaceholder(Player.class, "current_checkpoint", (player, queue, ctx) -> {
-            int cp = plugin.getSessionManager().getSession(player)
-                    .map(ParkourSession::getCurrentCheckpointIndex)
-                    .orElse(0);
-            return Tag.selfClosingInserting(Component.text(cp));
-        });
-
-        // <basicparkour_current_checkpoint_total>
-        builder.audiencePlaceholder(Player.class, "current_checkpoint_total", (player, queue, ctx) -> {
-            int total = plugin.getSessionManager().getSession(player)
-                    .map(s -> s.getCourse().getCheckpoints().size())
-                    .orElse(0);
-            return Tag.selfClosingInserting(Component.text(total));
-        });
-
-        // <basicparkour_current_blocks>
-        builder.audiencePlaceholder(Player.class, "current_blocks", (player, queue, ctx) -> {
-            int blocks = plugin.getSessionManager().getSession(player)
-                    .map(s -> Math.max(0, s.getCurrentCheckpointIndex()))
-                    .orElse(0);
-            return Tag.selfClosingInserting(Component.text(blocks));
+        builder.audiencePlaceholder(Player.class, "current_position", (player, q, ctx) -> {
+            String course = svc.currentCourseId(player);
+            return text(course == null ? PlaceholderService.UNRANKED : svc.position(player.getUniqueId(), course));
         });
 
         // <basicparkour_is_ghost_enabled>
-        builder.audiencePlaceholder(Player.class, "is_ghost_enabled", (player, queue, ctx) -> {
-            boolean enabled = plugin.getGhostRecorder().isPlayerGhostEnabled(player.getUniqueId());
-            return Tag.selfClosingInserting(Component.text(enabled));
-        });
-
-        // <basicparkour_pb:<courseId>>
-        builder.audiencePlaceholder(Player.class, "pb", (player, queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("None"));
-            String courseId = queue.pop().value();
-            return Tag.selfClosingInserting(Component.text(getPlayerPb(player, courseId, false)));
-        });
-
-        // <basicparkour_pb_raw:<courseId>>
-        builder.audiencePlaceholder(Player.class, "pb_raw", (player, queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("None"));
-            String courseId = queue.pop().value();
-            return Tag.selfClosingInserting(Component.text(getPlayerPb(player, courseId, true)));
-        });
-
-        // <basicparkour_pb_blocks:<courseId>>
-        builder.audiencePlaceholder(Player.class, "pb_blocks", (player, queue, ctx) -> {
-            if (!queue.hasNext()) return Tag.selfClosingInserting(Component.text("0"));
-            String courseId = queue.pop().value();
-            return Tag.selfClosingInserting(Component.text(getPlayerPbBlocks(player, courseId)));
-        });
+        builder.audiencePlaceholder(Player.class, "is_ghost_enabled", (player, q, ctx) ->
+                text(String.valueOf(plugin.getGhostRecorder().isPlayerGhostEnabled(player.getUniqueId()))));
 
         this.expansion = builder.build();
         this.expansion.register();
+    }
+
+    private @NotNull String pbValue(@NotNull String field, @NotNull Player player, @Nullable String course) {
+        if (course == null) return field.equals("time") ? PlaceholderService.NONE : "0";
+        String v = svc.pb(field, player.getUniqueId(), course);
+        return v != null ? v : PlaceholderService.NONE;
     }
 
     public void unregister() {
@@ -222,94 +180,4 @@ public final class BasicParkourMiniPlaceholdersExpansion {
             expansion = null;
         }
     }
-
-    private String getPlayerPb(Player player, String courseId, boolean raw) {
-        String cacheKey = player.getUniqueId() + ":" + courseId + (raw ? ":raw" : "");
-        CacheEntry<String> cached = pbCache.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-            return cached.value;
-        }
-
-        plugin.getRepository().getPersonalBest(player.getUniqueId(), courseId)
-                .thenAccept(opt -> {
-                    String val = opt.map(r -> raw ? String.valueOf(r.timeMs()) : TimerFormatter.format(r.timeMs()))
-                            .orElse("None");
-                    pbCache.put(cacheKey, new CacheEntry<>(val, System.currentTimeMillis()));
-                });
-
-        return cached != null ? cached.value : "...";
-    }
-
-    private String getPlayerPbBlocks(Player player, String courseId) {
-        String cacheKey = player.getUniqueId() + ":" + courseId + ":blocks";
-        CacheEntry<String> cached = pbCache.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-            return cached.value;
-        }
-
-        plugin.getRepository().getPersonalBest(player.getUniqueId(), courseId)
-                .thenAccept(opt -> {
-                    String val = opt.map(r -> String.valueOf(r.blocks())).orElse("0");
-                    pbCache.put(cacheKey, new CacheEntry<>(val, System.currentTimeMillis()));
-                });
-
-        return cached != null ? cached.value : "...";
-    }
-
-    private String getTopPlayer(String courseId, int rank) {
-        String cacheKey = courseId + ":" + rank;
-        CacheEntry<String> cached = topPlayerCache.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-            return cached.value;
-        }
-
-        fetchLeaderboard(courseId, rank);
-        return cached != null ? cached.value : "...";
-    }
-
-    private String getTopTime(String courseId, int rank, boolean raw) {
-        String cacheKey = courseId + ":" + rank + (raw ? ":raw" : "");
-        CacheEntry<String> cached = topTimeCache.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-            return cached.value;
-        }
-
-        fetchLeaderboard(courseId, rank);
-        return cached != null ? cached.value : "...";
-    }
-
-    private String getTopBlocks(String courseId, int rank) {
-        String cacheKey = courseId + ":" + rank;
-        CacheEntry<String> cached = topBlocksCache.get(cacheKey);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.timestamp < CACHE_TTL_MS) {
-            return cached.value;
-        }
-
-        fetchLeaderboard(courseId, rank);
-        return cached != null ? cached.value : "...";
-    }
-
-    private void fetchLeaderboard(String courseId, int rank) {
-        plugin.getRepository().getLeaderboard(courseId, Math.max(10, rank))
-                .thenAccept(board -> {
-                    long now = System.currentTimeMillis();
-                    for (LeaderboardEntry entry : board) {
-                        topPlayerCache.put(courseId + ":" + entry.rank(),
-                                new CacheEntry<>(entry.playerName(), now));
-                        topTimeCache.put(courseId + ":" + entry.rank(),
-                                new CacheEntry<>(TimerFormatter.format(entry.timeMs()), now));
-                        topTimeCache.put(courseId + ":" + entry.rank() + ":raw",
-                                new CacheEntry<>(String.valueOf(entry.timeMs()), now));
-                        topBlocksCache.put(courseId + ":" + entry.rank(),
-                                new CacheEntry<>(String.valueOf(entry.blocks()), now));
-                    }
-                });
-    }
-
-    private record CacheEntry<T>(T value, long timestamp) {}
 }

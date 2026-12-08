@@ -221,6 +221,7 @@ public final class HologramManager {
     }
 
     public void onCourseComplete(@NotNull String courseId, boolean isNewBest) {
+        if (isNewBest) plugin.getPlaceholderService().invalidate(courseId); // placeholders see the new record at once
         if (!isEnabled()) return;
         if ((isNewBest && config.isUpdateOnRecord()) || config.isUpdateOnCompletion()) {
             refreshCourseHolograms(courseId);
@@ -282,14 +283,14 @@ public final class HologramManager {
 
         if (data.getType() == HologramType.LEADERBOARD) {
             plugin.getRepository().getLeaderboard(data.getCourseId(), data.getLimit())
-                    .thenCompose(board -> plugin.getPlayerNameResolver().resolveAllAsMiniMessage(board)
+                    .thenCompose(board -> resolveNames(board)
                             .thenAccept(names -> {
                                 List<String> lines = renderLeaderboardLines(data, formattedCourseName, plainCourseName, board, names, isGen, templateId, command);
                                 applyPapiAndPublish(data, lines, true);
                             }));
         } else if (data.getType() == HologramType.COURSE_INFO) {
             plugin.getRepository().getLeaderboard(data.getCourseId(), 1)
-                    .thenCompose(board -> plugin.getPlayerNameResolver().resolveAllAsMiniMessage(board)
+                    .thenCompose(board -> resolveNames(board)
                             .thenAccept(names -> {
                                 List<String> lines = renderCourseInfoLines(data, formattedCourseName, plainCourseName, courseOpt.orElse(null), board, names, isGen, templateId, command);
                                 applyPapiAndPublish(data, lines);
@@ -307,6 +308,20 @@ public final class HologramManager {
             }
             applyPapiAndPublish(data, lines);
         }
+    }
+
+    /**
+     * With FancyHolograms + MiniPlaceholders, names become {@code <basicparkour_player_display:uuid>} tags that
+     * FancyHolograms resolves into the full component (player heads with custom textures included). Otherwise
+     * they are MiniMessage text, where such heads cannot survive.
+     */
+    private @NotNull java.util.concurrent.CompletableFuture<java.util.Map<java.util.UUID, String>> resolveNames(
+            @NotNull List<LeaderboardEntry> board) {
+        boolean tags = activeProvider instanceof FancyHologramsProvider
+                && me.usainsrht.basicparkour.core.miniplaceholders.MiniPlaceholdersHook.isEnabled();
+        return tags
+                ? plugin.getPlayerNameResolver().resolveAllAsTags(board)
+                : plugin.getPlayerNameResolver().resolveAllAsMiniMessage(board);
     }
 
     private @NotNull List<String> renderLeaderboardLines(@NotNull ParkourHologramData data,
@@ -481,7 +496,8 @@ public final class HologramManager {
         final boolean columns = leaderboard && config.isLeaderboardColumns()
                 && activeProvider instanceof FancyHologramsProvider;
         final List<String> lines = columns
-                ? ColumnLayout.apply(papiLines, config.getLeaderboardColumnGap())
+                ? ColumnLayout.apply(papiLines, config.getLeaderboardColumnGap(),
+                        plugin.getPlayerNameResolver().displayTagResolver())
                 : ColumnLayout.stripMarkers(papiLines);
 
         HologramDisplayProperties merged = config.getDisplayDefaults().overlay(data.getDisplay());

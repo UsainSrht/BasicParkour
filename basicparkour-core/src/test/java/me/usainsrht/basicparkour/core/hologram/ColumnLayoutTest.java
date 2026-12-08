@@ -20,6 +20,28 @@ class ColumnLayoutTest {
     }
 
     @Test
+    void measuresCalibratedUnicodeGlyphs() {
+        assertEquals(5, ColumnLayout.measure("━"));   // box drawing = half-width unifont: 4 + 1 (in-game)
+        assertEquals(4, ColumnLayout.measure("İ"));   // İ is narrow like I: 3 + 1
+        assertEquals(9, ColumnLayout.measure("中"));   // full-width unifont: 8 + 1
+    }
+
+    @Test
+    void measuresCustomTagsThroughResolver() {
+        var head = net.kyori.adventure.text.Component.object(
+            net.kyori.adventure.text.object.ObjectContents.playerHead()
+                .id(java.util.UUID.randomUUID())
+                .profileProperty(net.kyori.adventure.text.object.PlayerHeadObjectContents.property("textures", "abc"))
+                .build());
+        var name = net.kyori.adventure.text.Component.text("Notch");
+        var resolver = net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.resolver("test_name",
+            (args, ctx) -> net.kyori.adventure.text.minimessage.tag.Tag.selfClosingInserting(
+                net.kyori.adventure.text.Component.empty().children(List.of(head, head, name))));
+        // two textured heads (8px each) + "Notch" (N6 o6 t4 c6 h6 = 28)
+        assertEquals(8 + 8 + 28, ColumnLayout.measure("<test_name>", resolver));
+    }
+
+    @Test
     void paddingIsPixelExact() {
         for (int px = 0; px <= 80; px++) {
             assertEquals(px, ColumnLayout.measure(ColumnLayout.pad(px)), "pad(" + px + ")");

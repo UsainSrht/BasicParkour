@@ -621,6 +621,20 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
             .replace("{score}", String.valueOf(blocks));
     }
 
+    /** Runs the course's reward commands for a finished endless run (blocks = final block count). */
+    private void runEndlessRewards(@NotNull Player player,
+                                   @NotNull me.usainsrht.basicparkour.api.course.ParkourCourse course,
+                                   long elapsedMs, int blocks) {
+        java.util.List<String> rewards = course.getRewardCommands();
+        if (rewards.isEmpty()) return;
+        scheduler.runOnEntity(player, () -> {
+            for (String cmd : rewards) {
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+                    resolveRewardPlaceholders(cmd, player.getName(), elapsedMs, blocks));
+            }
+        });
+    }
+
     // -----------------------------------------------------------------------
     // Game logic: fail / respawn
     // -----------------------------------------------------------------------
@@ -747,10 +761,7 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
                         Placeholder.parsed("time", TimerFormatter.format(endlessElapsed)));
                     // Endless runs have no end region: rewards are granted when the run ends
                     if (finalDieMode == me.usainsrht.basicparkour.api.course.DieMode.FAIL_DIE && endlessBlocks > 0) {
-                        for (String cmd : session.getCourse().getRewardCommands()) {
-                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
-                                resolveRewardPlaceholders(cmd, player.getName(), endlessElapsed, endlessBlocks));
-                        }
+                        runEndlessRewards(player, session.getCourse(), endlessElapsed, endlessBlocks);
                     }
                 } else {
                     messages.send(messages.getSessionFail(), player,
@@ -851,6 +862,8 @@ public final class SessionManager implements BasicParkourAPI.SessionManager {
             long elapsed = session.getElapsedMillis();
             String leaderboardCourseId = gpc.getTemplate().leaderboardCourseId();
             if (blocks > 0) {
+                // Leaving ends an endless run just like failing does: pay the rewards
+                runEndlessRewards(player, gpc, elapsed, blocks);
                 PlayerRecord record = PlayerRecord.of(
                     player.getUniqueId(), player.getName(), leaderboardCourseId, elapsed, blocks
                 );

@@ -301,7 +301,8 @@ public final class GeneratorTemplateLoader {
             failLocation, completeLocation,
             directionCone, directionYaw, corridorWidth, maxHeightDeviation,
             preventDamage, fallDamageFails,
-            optimalY, optimalYPull
+            optimalY, optimalYPull,
+            cfg.getStringList("rewards")
         );
     }
 

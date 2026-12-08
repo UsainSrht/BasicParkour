@@ -100,6 +100,18 @@ public final class PlayerNameResolver {
             });
     }
 
+    /**
+     * Synchronous lookup for placeholders: the cached display name, or the plain name while it is (re)resolved
+     * in the background. Never blocks.
+     */
+    public @NotNull Component peekDisplay(@NotNull UUID uuid, @NotNull String fallbackName) {
+        Cached hit = cache.get(uuid);
+        if (hit == null || hit.expiresAt() <= System.currentTimeMillis()) {
+            resolve(uuid, fallbackName); // refreshes the cache when it completes
+        }
+        return hit != null ? hit.component() : Component.text(fallbackName);
+    }
+
     /** Resolves every distinct player of a leaderboard. The map is keyed by player UUID. */
     public @NotNull CompletableFuture<Map<UUID, Component>> resolveAll(@NotNull Collection<LeaderboardEntry> entries) {
         Map<UUID, Component> out = new ConcurrentHashMap<>();
@@ -151,6 +163,60 @@ public final class PlayerNameResolver {
         stripped = stripped.hoverEvent(null).clickEvent(null).insertion(null);
         List<Component> children = new java.util.ArrayList<>();
         for (Component child : stripped.children()) children.add(stripInteractivity(child));
+        return stripped.children(children);
+    }
+
+    // ── Placeholder-tag mode (FancyHolograms + MiniPlaceholders) ───────────
+
+    /** Name of the MiniPlaceholders tag ({@code <basicparkour_player_display:UUID>}) that inserts a resolved name. */
+    public static final String DISPLAY_TAG = "basicparkour_player_display";
+
+    /** Full (object-component preserving) names of the latest leaderboard render, for the placeholder tag. */
+    private final Map<UUID, Component> tagComponents = new ConcurrentHashMap<>();
+
+    /**
+     * Resolves every player like {@link #resolveAll}, but returns {@code <basicparkour_player_display:UUID>} tags
+     * instead of MiniMessage text. The real component (including player heads with custom texture properties,
+     * which MiniMessage text cannot express) is kept and inserted by the tag when FancyHolograms resolves
+     * MiniPlaceholders, so nothing is lost in a text round trip.
+     */
+    public @NotNull CompletableFuture<Map<UUID, String>> resolveAllAsTags(@NotNull Collection<LeaderboardEntry> entries) {
+        return resolveAll(entries).thenApply(map -> {
+            if (tagComponents.size() > 1024) tagComponents.clear();
+            Map<UUID, String> tags = new HashMap<>();
+            map.forEach((uuid, comp) -> {
+                tagComponents.put(uuid, stripEvents(comp));
+                tags.put(uuid, "<" + DISPLAY_TAG + ":" + uuid + ">");
+            });
+            return tags;
+        });
+    }
+
+    /** The component behind a {@code <basicparkour_player_display:UUID>} tag, or null when unknown. */
+    public @Nullable Component tagComponent(@NotNull UUID uuid) {
+        return tagComponents.get(uuid);
+    }
+
+    /** Resolver for the same tag, used to measure lines locally (FancyHolograms resolves it through MiniPlaceholders). */
+    public @NotNull TagResolver displayTagResolver() {
+        return TagResolver.resolver(DISPLAY_TAG, (ArgumentQueue args, Context ctx) -> {
+            Component c = null;
+            if (args.hasNext()) {
+                try {
+                    c = tagComponent(UUID.fromString(args.pop().value()));
+                } catch (IllegalArgumentException ignored) {
+                    // not a UUID
+                }
+            }
+            return Tag.selfClosingInserting(c != null ? c : Component.empty());
+        });
+    }
+
+    /** Copy of {@code component} without hover/click/insertion events (objects are kept). Applied recursively. */
+    private static @NotNull Component stripEvents(@NotNull Component component) {
+        Component stripped = component.hoverEvent(null).clickEvent(null).insertion(null);
+        List<Component> children = new java.util.ArrayList<>();
+        for (Component child : stripped.children()) children.add(stripEvents(child));
         return stripped.children(children);
     }
 

@@ -5,6 +5,7 @@ import net.kyori.adventure.text.ObjectComponent;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ import java.util.List;
  * left edge and the right part is pushed to the right edge of the widest line. Every other line is centred.</p>
  *
  * <p>Widths: default-font glyph advance = glyph width + 1px, +1px when bold; object components (player heads,
- * sprites) are 8px. Characters outside ASCII are assumed to be 5px glyphs; text in other fonts is not measured.</p>
+ * sprites) are 8px. Unifont characters are approximated (see {@code glyphWidth}); text in other fonts is not measured.</p>
  */
 public final class ColumnLayout {
 
@@ -39,6 +40,14 @@ public final class ColumnLayout {
 
     /** Lays the lines out as described in the class comment. Returns a new list. */
     public static @NotNull List<String> apply(@NotNull List<String> lines, int minGapPx) {
+        return apply(lines, minGapPx, TagResolver.empty());
+    }
+
+    /**
+     * Same as {@link #apply(List, int)}; {@code tags} resolves any custom tags in the lines while measuring
+     * (e.g. {@code <basicparkour_player_display:uuid>}, which FancyHolograms resolves later through MiniPlaceholders).
+     */
+    public static @NotNull List<String> apply(@NotNull List<String> lines, int minGapPx, @NotNull TagResolver tags) {
         int n = lines.size();
         int[] leftW = new int[n];
         int[] rightW = new int[n];
@@ -55,11 +64,11 @@ public final class ColumnLayout {
                 entry[i] = true;
                 left[i] = line.substring(0, idx);
                 right[i] = line.substring(idx + ALIGN.length()).replace(ALIGN, "");
-                leftW[i] = measure(left[i]);
-                rightW[i] = measure(right[i]);
+                leftW[i] = measure(left[i], tags);
+                rightW[i] = measure(right[i], tags);
                 width = Math.max(width, leftW[i] + Math.max(0, minGapPx) + rightW[i]);
             } else {
-                plainW[i] = measure(line);
+                plainW[i] = measure(line, tags);
                 width = Math.max(width, plainW[i]);
             }
         }
@@ -105,9 +114,13 @@ public final class ColumnLayout {
 
     /** Width in pixels of a MiniMessage string (tags are parsed, so colours/bold/heads are accounted for). */
     static int measure(@NotNull String miniMessage) {
+        return measure(miniMessage, TagResolver.empty());
+    }
+
+    static int measure(@NotNull String miniMessage, @NotNull TagResolver tags) {
         if (miniMessage.isEmpty()) return 0;
         try {
-            return width(MINI.deserialize(miniMessage), false);
+            return width(MINI.deserialize(miniMessage, tags), false);
         } catch (Throwable t) {
             return 0;
         }
@@ -143,15 +156,33 @@ public final class ColumnLayout {
         return w;
     }
 
-    /** Glyph width (without the 1px spacing) in Minecraft's default font. */
+    /**
+     * Glyph width (without the 1px spacing) in Minecraft's default font.
+     * ASCII and Latin-1/Extended-A come from the bitmap font. Anything else falls back to the Unifont
+     * provider, where a half-width glyph is 4px (measured in-game for the box-drawing characters used in
+     * the default header) and a full-width (CJK etc.) glyph is 8px.
+     */
     private static int glyphWidth(int cp) {
-        return switch (cp) {
-            case '!', ',', '.', ':', ';', 'i', '|' -> 1;
-            case '\'', 'l', '`' -> 2;
-            case 'I', '[', ']', 't', '"' -> 3;
-            case '(', ')', '*', '<', '>', 'f', 'k', '{', '}' -> 4;
-            case '@', '~' -> 6;
-            default -> 5;
-        };
+        switch (cp) {
+            case '!', ',', '.', ':', ';', 'i', '|', 'ı' -> { return 1; }
+            case '\'', 'l', '`' -> { return 2; }
+            case 'I', '[', ']', 't', '"', 'İ' -> { return 3; }
+            case '(', ')', '*', '<', '>', 'f', 'k', '{', '}' -> { return 4; }
+            case '@', '~' -> { return 6; }
+            default -> { }
+        }
+        if (cp < 0x80 || (cp >= 0xA0 && cp <= 0x17F)) return 5;   // ASCII, Latin-1, Latin Extended-A
+        if (isFullWidth(cp)) return 8;
+        return 4;                                                  // other Unifont glyphs: half-width
+    }
+
+    private static boolean isFullWidth(int cp) {
+        return (cp >= 0x1100 && cp <= 0x115F)
+            || (cp >= 0x2E80 && cp <= 0xA4CF)
+            || (cp >= 0xAC00 && cp <= 0xD7A3)
+            || (cp >= 0xF900 && cp <= 0xFAFF)
+            || (cp >= 0xFE30 && cp <= 0xFE6F)
+            || (cp >= 0xFF00 && cp <= 0xFF60)
+            || (cp >= 0xFFE0 && cp <= 0xFFE6);
     }
 }

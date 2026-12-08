@@ -93,7 +93,7 @@ public final class GeneratedParkourCourseImpl implements GeneratedParkourCourse 
 
     @Override @NotNull @Unmodifiable
     public List<String> getRewardCommands() {
-        return List.of(); // generated runs don't have reward commands
+        return template.rewards();
     }
 
     @Override @NotNull

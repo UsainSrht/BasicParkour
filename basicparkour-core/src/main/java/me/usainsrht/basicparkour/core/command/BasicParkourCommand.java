@@ -913,6 +913,7 @@ public final class BasicParkourCommand {
     }
 
     private void refreshLeaderboardViews(@NotNull String courseId) {
+        plugin.getPlaceholderService().invalidate(courseId);
         if (plugin.getHologramManager() != null) {
             plugin.getHologramManager().onCourseComplete(courseId, true);
         }

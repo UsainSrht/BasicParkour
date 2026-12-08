@@ -104,7 +104,11 @@ public record GeneratorTemplate(
 
     // ── Optimal height (steers runs toward a target Y) ────────────────────
     @Nullable Integer             optimalY,
-              double              optimalYPull
+              double              optimalYPull,
+
+    // ── Rewards ───────────────────────────────────────────────────────────
+    /** Console commands run when the run ends (see SessionManager for the supported placeholders). */
+    @NotNull @Unmodifiable List<String> rewards
 ) {
     /** Default chance (0..1) per platform of being steered toward the optimal Y while outside its range. */
     public static final double DEFAULT_OPTIMAL_Y_PULL = 0.7;
@@ -113,6 +117,67 @@ public record GeneratorTemplate(
         platformShapes = List.copyOf(platformShapes);
         modifierOverrides = Map.copyOf(modifierOverrides);
         optimalYPull = Math.max(0.0, Math.min(1.0, optimalYPull));
+        rewards = List.copyOf(rewards);
+    }
+
+    /** Constructor without rewards (none). */
+    public GeneratorTemplate(
+        @NotNull  String             id,
+        @NotNull  String             displayName,
+        @NotNull  GeneratorDifficulty difficulty,
+        @NotNull  GeneratorTheme      theme,
+        @NotNull  LengthType          lengthType,
+                  int                 fixedLength,
+        @NotNull  BlockMode           blockMode,
+                  int                 slidingWindowAhead,
+                  int                 cleanupDelaySeconds,
+        @NotNull  EntryMode           entryMode,
+        @Nullable String              dedicatedWorldName,
+                  int                 dedicatedWorldRadius,
+                  boolean             shared,
+        @Nullable Long                seed,
+        @NotNull  String              leaderboardCourseId,
+        @Nullable Float               fixedYaw,
+        @NotNull  List<String>        platformShapes,
+                  int                 minGap,
+                  int                 maxGap,
+                  int                 minHeightDelta,
+                  int                 maxHeightDelta,
+                  int                 platformMinSize,
+                  int                 platformMaxSize,
+                  double              obstacleChance,
+                  double              modifierChance,
+        @NotNull  Map<Material, String> modifierOverrides,
+        @NotNull  DieMode             dieMode,
+        @NotNull  BlockAppearAnimation appearAnimation,
+        @NotNull  SlidingWindowMode   slidingWindowMode,
+                  double              slidingWindowTimeSeconds,
+        @Nullable Location            failLocation,
+        @Nullable Location            completeLocation,
+                  double              directionCone,
+        @Nullable Float               directionYaw,
+                  int                 corridorWidth,
+                  int                 maxHeightDeviation,
+        @Nullable Boolean             preventDamage,
+        @Nullable Boolean             fallDamageFailsSession,
+        @Nullable Integer             optimalY,
+                  double              optimalYPull
+    ) {
+        this(
+            id, displayName, difficulty, theme, lengthType, fixedLength,
+            blockMode, slidingWindowAhead, cleanupDelaySeconds,
+            entryMode, dedicatedWorldName, dedicatedWorldRadius, shared, seed,
+            leaderboardCourseId, fixedYaw, platformShapes,
+            minGap, maxGap, minHeightDelta, maxHeightDelta,
+            platformMinSize, platformMaxSize, obstacleChance, modifierChance,
+            modifierOverrides,
+            dieMode, appearAnimation, slidingWindowMode, slidingWindowTimeSeconds,
+            failLocation, completeLocation,
+            directionCone, directionYaw, corridorWidth, maxHeightDeviation,
+            preventDamage, fallDamageFailsSession,
+            optimalY, optimalYPull,
+            List.of()
+        );
     }
 
     /** Constructor without optimal-Y steering (feature disabled). */
@@ -589,6 +654,7 @@ public record GeneratorTemplate(
         private Boolean fallDamageFailsSession = null;
         private Integer optimalY = null;
         private double optimalYPull = DEFAULT_OPTIMAL_Y_PULL;
+        private List<String> rewards = List.of();
 
         public Builder(@NotNull String id) {
             this.id = java.util.Objects.requireNonNull(id, "id cannot be null");
@@ -791,6 +857,11 @@ public record GeneratorTemplate(
             return this;
         }
 
+        public Builder rewards(@NotNull List<String> rewards) {
+            this.rewards = rewards;
+            return this;
+        }
+
         @NotNull
         public GeneratorTemplate build() {
             return new GeneratorTemplate(
@@ -803,7 +874,8 @@ public record GeneratorTemplate(
                 slidingWindowTimeSeconds, failLocation, completeLocation,
                 directionCone, directionYaw, corridorWidth, maxHeightDeviation,
                 preventDamage, fallDamageFailsSession,
-                optimalY, optimalYPull
+                optimalY, optimalYPull,
+                rewards
             );
         }
     }
