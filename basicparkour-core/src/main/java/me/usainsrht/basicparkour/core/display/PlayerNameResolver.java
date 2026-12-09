@@ -90,8 +90,11 @@ public final class PlayerNameResolver {
 
         return result
             .exceptionally(ex -> Component.text(name))
-            .thenApply(component -> {
-                if (ttlMs > 0) {
+            .thenApply(resolved -> {
+                // Offline players have no audience: placeholders may all be stripped / empty. Never show nothing.
+                boolean fallback = isBlank(resolved);
+                Component component = fallback ? Component.text(name) : resolved;
+                if (ttlMs > 0 && !fallback) { // never cache a fallback, so the real name shows up on the next refresh
                     long t = System.currentTimeMillis();
                     cache.put(uuid, new Cached(component, t + ttlMs));
                     if (cache.size() > 256) cache.values().removeIf(c -> c.expiresAt() <= t); // keep it bounded
@@ -242,6 +245,18 @@ public final class PlayerNameResolver {
         return Component.empty().style(obj.style());
     }
 
+    /** True when the component shows no visible text and no object (e.g. player head). */
+    private static boolean isBlank(@Nullable Component component) {
+        if (component == null) return true;
+        if (component instanceof net.kyori.adventure.text.ObjectComponent) return false;
+        if (!net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(component).isBlank()) return false;
+        for (Component child : component.children()) {
+            if (!isBlank(child)) return false;
+        }
+        return true;
+    }
+
     public void clearCache() {
         cache.clear();
     }
@@ -249,19 +264,26 @@ public final class PlayerNameResolver {
     // ── Online ─────────────────────────────────────────────────────────────
 
     private @NotNull CompletableFuture<Component> resolveOnline(@NotNull Player player, @NotNull String format, @NotNull String name) {
+        CompletableFuture<Component> scChat = format.contains(SCCHAT_TAG)
+            ? fetchScChatDisplayName(player.getUniqueId())
+            : CompletableFuture.completedFuture(null);
         CompletableFuture<Component> future = new CompletableFuture<>();
-        // MiniPlaceholders audience placeholders read live player state: do it on the entity's thread
-        plugin.getScheduler().runOnEntity(player, () -> {
-            try {
-                TagResolver base = TagResolver.resolver(
-                    Placeholder.unparsed("player", name),
-                    Placeholder.unparsed("uuid", player.getUniqueId().toString()));
-                future.complete(MINI.deserialize(format, player,
-                    base, MiniPlaceholdersHook.getAudienceResolver(player)));
-            } catch (Throwable t) {
-                future.complete(Component.text(name));
-            }
-        });
+        scChat.handle((scName, err) -> scName).thenAccept(scName ->
+            // MiniPlaceholders audience placeholders read live player state: do it on the entity's thread
+            plugin.getScheduler().runOnEntity(player, () -> {
+                try {
+                    TagResolver base = TagResolver.resolver(
+                        Placeholder.unparsed("player", name),
+                        Placeholder.unparsed("uuid", player.getUniqueId().toString()));
+                    TagResolver sc = isBlank(scName) ? TagResolver.empty()
+                        : TagResolver.resolver(SCCHAT_TAG,
+                            (ArgumentQueue args, Context ctx) -> Tag.selfClosingInserting(scName));
+                    future.complete(MINI.deserialize(format, player,
+                        base, sc, MiniPlaceholdersHook.getAudienceResolver(player)));
+                } catch (Throwable t) {
+                    future.complete(Component.text(name));
+                }
+            }));
         return future;
     }
 
@@ -277,13 +299,17 @@ public final class PlayerNameResolver {
                 TagResolver base = TagResolver.resolver(
                     Placeholder.unparsed("player", name),
                     Placeholder.unparsed("uuid", uuid.toString()));
-                Component scComponent = scName != null ? scName : Component.text(name);
+                Component scComponent = !isBlank(scName) ? scName : Component.text(name);
                 TagResolver scTag = TagResolver.resolver(SCCHAT_TAG,
                     (ArgumentQueue args, Context ctx) -> Tag.selfClosingInserting(scComponent));
+                // Format is just the SCChat tag: SCChat's component already is the display name
+                if (format.trim().equals("<" + SCCHAT_TAG + ">")) return scComponent;
                 // No audience offline: global MiniPlaceholders only; leftover namespaced tags are stripped
                 return MINI.deserialize(format, base, scTag,
                     MiniPlaceholdersHook.getGlobalResolver(), STRIP_UNKNOWN_PLACEHOLDERS);
             } catch (Throwable t) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "[PlayerDisplay] offline format failed for " + name + ", using plain name", t);
                 return Component.text(name);
             }
         });
