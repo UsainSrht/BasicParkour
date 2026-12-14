@@ -43,3 +43,7 @@ dependencies:
     TAB:
       load: BEFORE
       required: false
+    UpexerConnect:
+      load: BEFORE
+      required: false
+      join-classpath: true

@@ -194,6 +194,11 @@ public final class BasicParkourPlugin extends JavaPlugin {
         // ── 11c. MiniPlaceholders ─────────────────────────────────────────────
         me.usainsrht.basicparkour.core.miniplaceholders.MiniPlaceholdersHook.init(this);
 
+        // ── 11d. UpexerConnect website data ───────────────────────────────────
+        if (getServer().getPluginManager().isPluginEnabled("UpexerConnect")) {
+            me.usainsrht.basicparkour.core.integration.UpexerConnectHook.register(this);
+        }
+
         // ── 12. bStats Metrics ────────────────────────────────────────────────
         new Metrics(this, 31868);
 
@@ -203,6 +208,13 @@ public final class BasicParkourPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (getServer().getPluginManager().isPluginEnabled("UpexerConnect")) {
+            try {
+                me.usainsrht.basicparkour.core.integration.UpexerConnectHook.unregister(this);
+            } catch (Throwable t) {
+                getLogger().log(Level.WARNING, "[BasicParkour] Failed to unregister UpexerConnect data", t);
+            }
+        }
         if (hologramManager != null)
             hologramManager.shutdown();
         if (tabHook != null)

@@ -125,6 +125,14 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- UpexerConnect data API (provided at runtime by the UpexerConnect plugin; never shade) -->
+        <dependency>
+            <groupId>me.usainsrht</groupId>
+            <artifactId>upexer-connect-api</artifactId>
+            <version>1.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- JUnit 5 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

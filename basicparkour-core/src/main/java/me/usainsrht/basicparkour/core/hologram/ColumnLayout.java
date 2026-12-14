@@ -66,6 +66,9 @@ public final class ColumnLayout {
                 right[i] = line.substring(idx + ALIGN.length()).replace(ALIGN, "");
                 leftW[i] = measure(left[i], tags);
                 rightW[i] = measure(right[i], tags);
+                java.util.logging.Logger.getLogger("BasicParkour").info("[ColumnLayout] line " + i
+                    + " leftW=" + leftW[i] + " rightW=" + rightW[i] + "\n  L: " + explain(left[i], tags)
+                    + "\n  R: " + explain(right[i], tags));
                 width = Math.max(width, leftW[i] + Math.max(0, minGapPx) + rightW[i]);
             } else {
                 plainW[i] = measure(line, tags);
@@ -124,6 +127,34 @@ public final class ColumnLayout {
         } catch (Throwable t) {
             return 0;
         }
+    }
+
+    /** Debug: per-component breakdown of how a MiniMessage string is measured. */
+    public static @NotNull String explain(@NotNull String miniMessage, @NotNull TagResolver tags) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            explain(MINI.deserialize(miniMessage, tags), false, sb);
+        } catch (Throwable t) {
+            sb.append("ERR ").append(t);
+        }
+        return sb.toString();
+    }
+
+    private static void explain(@NotNull Component c, boolean inheritedBold, @NotNull StringBuilder sb) {
+        TextDecoration.State state = c.style().decoration(TextDecoration.BOLD);
+        boolean bold = state == TextDecoration.State.NOT_SET ? inheritedBold : state == TextDecoration.State.TRUE;
+        sb.append('{').append(c.getClass().getSimpleName().replace("Impl", ""));
+        if (c.style().font() != null) sb.append(" font=").append(c.style().font());
+        if (bold) sb.append(" bold");
+        if (c instanceof TextComponent t) {
+            StringBuilder cps = new StringBuilder();
+            t.content().codePoints().forEach(cp -> cps.append(cp < 128 ? String.valueOf((char) cp) : String.format("U+%04X", cp)));
+            sb.append(" \"").append(cps).append("\" w=").append(textWidth(t.content(), bold));
+        } else if (c instanceof ObjectComponent) {
+            sb.append(" w=").append(OBJECT_WIDTH);
+        }
+        for (Component child : c.children()) explain(child, bold, sb);
+        sb.append('}');
     }
 
     private static int width(@NotNull Component c, boolean inheritedBold) {
